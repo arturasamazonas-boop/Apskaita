@@ -186,48 +186,27 @@ window.addEventListener('resize', () => closeMenus());
 window.addEventListener('scroll', () => closeMenus(), {passive: true});
 
 async function logout() {
-  if (ACCOUNTS) { await api('POST', '/api/account/logout', {}, {root: true}).catch(() => {}); try { localStorage.removeItem('apskaita:last-company'); } catch { /* ignore */ } location.href = '/'; return; }
+  if (ACCOUNTS) { await api('POST', '/api/account/logout', {}, {root: true}).catch(() => {}); location.href = '/'; return; }
   await post('/api/logout').catch(() => {}); location.hash = ''; location.reload();
 }
 
 /** With accounts: back to the portal to sign in (and then here again), or to the list when this company is not the user's. */
 function toPortal(signIn) { location.href = signIn ? `/?next=${encodeURIComponent(`${BASE}/${location.hash}`)}` : '/#imones'; }
 
-/**
- * The company's name in the top bar opens the list of the user's companies: one click (or typing a few letters and
- * Enter) moves to another company, on the same section of the program.
- */
+/** A plain drop-down with the names of the user's companies in the top bar: choosing one opens it, on the same section. */
 function companySwitch() {
-  const wrap = h('div', {class: 'co-switch'});
-  const btn = h('button', {type: 'button', 'aria-haspopup': 'true', 'aria-expanded': 'false', title: 'Pereiti į kitą įmonę (Alt+I)'}, `${state.company?.name || 'Įmonė'} ▾`);
-  let menu = null;
-  const close = () => { menu?.remove(); menu = null; btn.setAttribute('aria-expanded', 'false'); };
-  const openMenu = async () => {
-    if (menu) return close();
-    const list = (await api('GET', '/api/account/me', undefined, {root: true})).companies;
-    const section = (location.hash.split('?')[0].split('/')[1] || '');   // the same section in the other company
-    const here = list.find((c) => c.url === `${BASE}/`);
-    const filter = input({type: 'search', placeholder: 'Ieškoti įmonės…', 'aria-label': 'Ieškoti įmonės'});
-    const items = h('div');
-    const draw = () => {
-      const q = filter.value.trim().toLowerCase();
-      const shown = list.filter((c) => c !== here && (!q || c.name.toLowerCase().includes(q)));
-      clear(items, shown.map((c) => h('a', {href: `${c.url}${section ? `#/${section}` : ''}`, onclick: () => { try { localStorage.setItem('apskaita:last-company', c.slug); } catch { /* ignore */ } }}, c.name)),
-        !shown.length ? h('span', {class: 'hint'}, q ? 'Nerasta.' : 'Kitų įmonių dar neturite.') : null);
-    };
-    filter.addEventListener('input', draw);
-    filter.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); items.querySelector('a')?.click(); } if (e.key === 'Escape') close(); });
-    menu = h('div', {class: 'co-menu', role: 'menu'}, here ? h('span', {class: 'co-current'}, `✓ ${here.name}`) : null, list.length > 6 ? filter : null, items, h('hr'),
-      h('a', {href: '/#imones'}, 'Visos įmonės ir nariai'), h('a', {href: '/#nauja'}, '+ Nauja įmonė'));
-    draw();
-    wrap.append(menu); btn.setAttribute('aria-expanded', 'true');
-    (list.length > 6 ? filter : menu.querySelector('a'))?.focus();
+  const MANAGE = '__manage';
+  const sel = h('select', {class: 'co-switch', 'aria-label': 'Įmonė', title: 'Pereiti į kitą įmonę'}, h('option', {value: `${BASE}/`, selected: true}, state.company?.name || 'Įmonė'));
+  sel.onchange = () => {
+    if (sel.value === MANAGE) { location.href = '/#imones'; return; }
+    const section = location.hash.split('?')[0].split('/')[1] || '';
+    location.href = `${sel.value}${section ? `#/${section}` : ''}`;
   };
-  btn.onclick = () => guard(openMenu);
-  document.addEventListener('click', (e) => { if (menu && !wrap.contains(e.target)) close(); });
-  document.addEventListener('keydown', (e) => { if (e.altKey && (e.key === 'i' || e.key === 'I' || e.key === 'į')) { e.preventDefault(); guard(openMenu); } else if (e.key === 'Escape' && menu) close(); });
-  wrap.append(btn);
-  return wrap;
+  api('GET', '/api/account/me', undefined, {root: true}).then((r) => {
+    clear(sel, r.companies.map((c) => h('option', {value: c.url, selected: c.url === `${BASE}/`}, c.name)),
+      h('option', {disabled: true}, '──────────'), h('option', {value: MANAGE}, 'Tvarkyti įmones…'));
+  }).catch(() => {});
+  return sel;
 }
 
 function loginView(message) {
@@ -335,7 +314,6 @@ async function boot() {
     const me = await get('/api/me');
     booting = false; // from here on a 401 (expired session) is handled by the 'unauthenticated' listener
     state.user = me.user; state.company = me.company; setCsrf(me.csrf);
-    if (ACCOUNTS) { try { localStorage.setItem('apskaita:last-company', BASE.split('/').pop()); } catch { /* ignore */ } }
     shell();
     window.onhashchange = route;
     await route();

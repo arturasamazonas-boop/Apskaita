@@ -136,10 +136,15 @@ export async function createAccounts(config, {log = console, env = process.env, 
   const companyUrl = (c) => (c.legacy_env ? (c.legacy_env === 'main' ? mainUrl : tenantDatabaseUrl(mainUrl, c.legacy_env, env)) : (() => { const u = new URL(mainUrl); u.pathname = `/${c.db_name}`; return u.toString(); })());
   const storageOf = (c) => (c.legacy_env === 'main' ? config.storageDir : c.legacy_env ? path.join(config.storageDir, 'tenants', c.legacy_env) : path.join(config.storageDir, 'companies', String(c.id)));
 
+  /** The person's companies: the default one first (it opens after signing in), the rest by name. */
   async function companiesOf(userId) {
-    return (await pool.query(`SELECT c.id, c.slug, c.name, m.role, m.last_opened_at, (SELECT count(*)::int FROM memberships x WHERE x.company_id=c.id) AS members
-      FROM memberships m JOIN companies c ON c.id=m.company_id WHERE m.user_id=$1 AND c.archived_at IS NULL ORDER BY m.last_opened_at DESC NULLS LAST, c.name`, [userId])).rows
-      .map((c) => ({id: String(c.id), slug: c.slug, name: c.name, role: c.role, lastOpened: c.last_opened_at, members: c.members, url: `/c/${c.slug}/`}));
+    const rows = (await pool.query(`SELECT c.id, c.slug, c.name, c.legacy_env, m.role, m.last_opened_at, m.created_at AS joined, u.default_company_id,
+        (SELECT count(*)::int FROM memberships x WHERE x.company_id=c.id) AS members
+      FROM memberships m JOIN companies c ON c.id=m.company_id JOIN account_users u ON u.id=m.user_id
+      WHERE m.user_id=$1 AND c.archived_at IS NULL ORDER BY m.created_at, c.id`, [userId])).rows;
+    const def = rows.find((c) => String(c.id) === String(c.default_company_id)) || rows.find((c) => c.legacy_env === 'main') || rows[0];
+    return rows.map((c) => ({id: String(c.id), slug: c.slug, name: c.name, role: c.role, lastOpened: c.last_opened_at, members: c.members, url: `/c/${c.slug}/`, isDefault: c === def}))
+      .sort((x, y) => (y.isDefault - x.isDefault) || x.name.localeCompare(y.name, 'lt'));
   }
 
   async function freeSlug(db, name) {
@@ -293,6 +298,13 @@ export async function createAccounts(config, {log = console, env = process.env, 
     return {...user, name};
   });
   router.post('/api/account/companies', async ({req, user}) => createCompany(user, (await readJson(req)).name));
+  // The company that opens after signing in.
+  router.put('/api/account/default', async ({req, user}) => {
+    const id = String((await readJson(req)).companyId || '');
+    if (!(await companiesOf(user.id)).some((c) => c.id === id)) throw new AppError(404, 'not_found', 'Įmonė nerasta.');
+    await pool.query('UPDATE account_users SET default_company_id=$2 WHERE id=$1', [user.id, id]);
+    return {ok: true, companies: await companiesOf(user.id)};
+  });
   router.put('/api/account/companies/:id', async ({req, user, params}) => {
     const c = await adminOf(user, params.id);
     const name = s((await readJson(req)).name, 120);

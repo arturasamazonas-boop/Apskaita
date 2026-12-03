@@ -63,10 +63,8 @@ try {
     await page.waitForURL(/\/c\/pirmoji\//);
     await skipWizard(); await page.reload();
     await page.getByRole('heading', {name: 'Apžvalga'}).waitFor();
-    const sw = page.getByRole('button', {name: /UAB Pirmoji ▾/});
-    await sw.click();
-    await page.getByRole('link', {name: '+ Nauja įmonė'}).click();
-    await page.waitForURL(/\/#nauja$/);
+    await page.getByLabel('Įmonė', {exact: true}).selectOption({label: 'Tvarkyti įmones…'});
+    await page.waitForURL(/\/#imones$/);
     await page.getByLabel('Naujos įmonės pavadinimas').fill('MB Antroji');
     await page.getByRole('button', {name: 'Sukurti ir atidaryti'}).click();
     await page.waitForURL(/\/c\/antroji\//);
@@ -76,32 +74,38 @@ try {
 
   await step('moving between companies: one click in the top bar, on the same section; data stay apart', async () => {
     await page.goto(`${base}/c/antroji/#/pardavimai`);
-    await page.getByRole('button', {name: /MB Antroji ▾/}).waitFor();
+    const sw = page.getByLabel('Įmonė', {exact: true});
+    await sw.locator('option', {hasText: 'UAB Pirmoji'}).waitFor({state: 'attached'});
+    assert.equal(await sw.evaluate((el) => el.selectedOptions[0].textContent), 'MB Antroji');
     // A product in the second company only.
     const csrf = await page.evaluate(async () => (await (await fetch('/api/account/me')).json()).csrf);
     const made = await page.evaluate(async (t) => (await fetch('/c/antroji/api/products', {method: 'POST', headers: {'content-type': 'application/json', 'x-csrf-token': t}, body: JSON.stringify({name: 'Antrosios prekė', kind: 'goods'})})).status, csrf);
     assert.equal(made, 200);
-    await page.getByRole('button', {name: /MB Antroji ▾/}).click();
-    await page.getByRole('menu').getByText('✓ MB Antroji').waitFor();
     await page.screenshot({path: path.join(shots, '42-imoniu-perjungimas.png')});
-    await page.getByRole('menu').getByRole('link', {name: 'UAB Pirmoji'}).click();
+    await sw.selectOption({label: 'UAB Pirmoji'});
     await page.waitForURL(/\/c\/pirmoji\/#\/pardavimai$/);
-    await page.getByRole('button', {name: /UAB Pirmoji ▾/}).waitFor();
+    await page.getByRole('heading', {name: 'Pardavimai'}).waitFor();
     const count = async (slug) => page.evaluate(async (s) => (await (await fetch(`/c/${s}/api/products`)).json()).items.length, slug);
     assert.deepEqual([await count('pirmoji'), await count('antroji')], [0, 1]);
-    // Alt+I opens the same list from the keyboard.
-    await page.keyboard.press('Alt+i');
-    await page.getByRole('menu').getByRole('link', {name: 'MB Antroji'}).click();
-    await page.waitForURL(/\/c\/antroji\//);
+    await page.getByLabel('Įmonė', {exact: true}).locator('option', {hasText: 'MB Antroji'}).waitFor({state: 'attached'});
+    await page.getByLabel('Įmonė', {exact: true}).selectOption({label: 'MB Antroji'});
+    await page.waitForURL(/\/c\/antroji\/#\/pardavimai$/);
   });
 
-  await step('staying signed in: the site opens the company used last; the list and members are one click away', async () => {
+  await step('staying signed in: the site opens the default company, which the person chooses; members are in the list', async () => {
     await page.goto(base + '/');
-    await page.waitForURL(/\/c\/antroji\//);
-    await page.getByRole('button', {name: /MB Antroji ▾/}).click();
-    await page.getByRole('link', {name: 'Visos įmonės ir nariai'}).click();
+    await page.waitForURL(/\/c\/pirmoji\//);   // the first one until another is chosen
+    await page.getByLabel('Įmonė', {exact: true}).locator('option', {hasText: 'Tvarkyti'}).waitFor({state: 'attached'});
+    await page.getByLabel('Įmonė', {exact: true}).selectOption({label: 'Tvarkyti įmones…'});
     await page.getByRole('heading', {name: 'Jūsų įmonės'}).waitFor();
     assert.equal(await page.locator('.company-card').count(), 2);
+    await page.locator('.company-card', {hasText: 'UAB Pirmoji'}).getByText('Numatytoji', {exact: true}).waitFor();
+    await page.locator('.company-card', {hasText: 'MB Antroji'}).getByRole('button', {name: 'Padaryti numatytąja'}).click();
+    await page.locator('.company-card', {hasText: 'MB Antroji'}).getByText('Numatytoji', {exact: true}).waitFor();
+    await page.goto(base + '/');
+    await page.waitForURL(/\/c\/antroji\//);
+    await page.goto(base + '/#imones');
+    await page.getByRole('heading', {name: 'Jūsų įmonės'}).waitFor();
     await page.screenshot({path: path.join(shots, '43-imoniu-sarasas.png')});
     await page.locator('.company-card', {hasText: 'UAB Pirmoji'}).getByRole('button', {name: 'Nariai'}).click();
     const dlg = page.getByRole('dialog');
@@ -121,6 +125,9 @@ try {
     await other.getByRole('button', {name: 'Gauti kodą'}).click();
     await other.getByRole('heading', {name: 'Įveskite kodą'}).waitFor();
     await other.getByLabel('6 skaitmenų kodas').fill(codeFor('buhaltere@test.lt'));
+    await other.waitForURL(/\/c\/pirmoji\//);   // straight into her only company
+    await other.getByRole('heading', {name: 'Apžvalga'}).waitFor();
+    await other.goto(base + '/#imones');
     await other.getByRole('heading', {name: 'Jūsų įmonės'}).waitFor();
     assert.equal(await other.locator('.company-card').count(), 1);
     await other.locator('.company-card').getByText('Buhalteris').waitFor();

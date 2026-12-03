@@ -4,9 +4,7 @@ import {h, clear, get, post, put, del, setCsrf, input, select, field, table, mod
 
 const root = document.getElementById('app');
 const ROLE = {admin: 'Administratorius', accountant: 'Buhalteris', readonly: 'Tik peržiūra'};
-const LAST = 'apskaita:last-company';
-const remember = (slug) => { try { localStorage.setItem(LAST, slug); } catch { /* private mode */ } };
-const lastSlug = () => { try { return localStorage.getItem(LAST) || ''; } catch { return ''; } };
+const defaultOf = (list) => list.find((c) => c.isDefault) || list[0];
 /** Only addresses inside this site's companies are followed after signing in. */
 const nextUrl = () => { const n = new URLSearchParams(location.search).get('next') || ''; return /^\/c\/[a-z0-9][a-z0-9-]{1,40}\/(#.*)?$/.test(n) ? n : ''; };
 let me = null;
@@ -58,16 +56,14 @@ function codeView(email, info) {
 function afterSignIn() {
   const next = nextUrl();
   if (next) { location.href = next; return; }
-  // Straight into the company when there is only one to choose from, or the one opened last on this device.
-  if (!me.isNew && location.hash !== '#imones') {
-    const go = me.companies.length === 1 ? me.companies[0] : me.companies.find((c) => c.slug === lastSlug());
-    if (go) { location.href = go.url; return; }
-  }
+  // Straight into the default company; the list of companies is at "/#imones".
+  const go = defaultOf(me.companies);
+  if (go && !['#imones', '#nauja'].includes(location.hash)) { location.href = go.url; return; }
   companiesView();
 }
 
 // ---------------------------------------------------------------- companies
-function open(c) { remember(c.slug); location.href = c.url; }
+function open(c) { location.href = c.url; }
 
 async function newCompany(name) {
   const r = await guard(() => post('/api/account/companies', {name}), 'Įmonė sukurta.');
@@ -82,6 +78,8 @@ function companiesView() {
     h('h2', null, h('a', {href: c.url, onclick: (e) => { e.preventDefault(); open(c); }}, c.name)),
     h('p', {class: 'muted'}, `${ROLE[c.role]}${c.members > 1 ? ` · ${c.members} nariai` : ''}${c.lastOpened ? ` · atidaryta ${date(c.lastOpened)}` : ''}`),
     h('div', {class: 'actions'}, h('button', {class: 'btn btn-primary', onclick: () => open(c)}, 'Atidaryti'),
+      c.isDefault ? h('span', {class: 'badge', title: 'Ši įmonė atsidaro prisijungus'}, 'Numatytoji')
+        : h('button', {class: 'btn', title: 'Ši įmonė atsidarys prisijungus', onclick: async () => { if (await guard(() => put('/api/account/default', {companyId: c.id}), `Numatytoji įmonė – „${c.name}“.`)) refresh(); }}, 'Padaryti numatytąja'),
       c.role === 'admin' ? h('button', {class: 'btn', onclick: () => membersDialog(c)}, 'Nariai') : null,
       c.role === 'admin' ? h('button', {class: 'btn', onclick: async () => {
         const n = await promptDialog(`Pervadinti „${c.name}“`, 'Naujas pavadinimas', {minLength: 2});
@@ -102,7 +100,7 @@ function companiesView() {
       h('h1', null, 'Jūsų įmonės'),
       me.companies.length ? h('div', {class: 'company-grid'}, cards) : h('p', {class: 'muted'}, 'Įmonių dar neturite. Sukurkite pirmąją žemiau – arba palaukite kvietimo: jei kas nors pakvies šį el. pašto adresą, įmonė atsiras čia.'),
       h('form', {id: 'nauja', class: 'card', onsubmit: async (e) => { e.preventDefault(); create.disabled = true; create.textContent = 'Kuriama…'; await newCompany(nameIn.value); create.disabled = false; create.textContent = 'Sukurti ir atidaryti'; }},
-        h('h2', null, 'Nauja įmonė'), h('p', {class: 'muted'}, 'Kiekviena įmonė turi atskirus duomenis: sąskaitų planą, dokumentus, banką, darbuotojus. Įmonių galite turėti kiek reikia ir pereiti iš vienos į kitą programos viršuje.'),
+        h('h2', null, 'Nauja įmonė'), h('p', {class: 'muted'}, 'Kiekviena įmonė turi atskirus duomenis: sąskaitų planą, dokumentus, banką, darbuotojus. Įmonių galite turėti kiek reikia; iš vienos į kitą pereinama sąraše programos viršuje.'),
         h('div', {class: 'filters'}, field('Pavadinimas', nameIn), create))));
   if (location.hash === '#nauja') nameIn.focus();
 }
@@ -132,7 +130,7 @@ async function membersDialog(c) {
   await draw();
 }
 
-async function logout() { await post('/api/account/logout').catch(() => {}); try { localStorage.removeItem(LAST); } catch { /* ignore */ } me = null; emailView(); }
+async function logout() { await post('/api/account/logout').catch(() => {}); me = null; emailView(); }
 
 // ---------------------------------------------------------------- start
 window.addEventListener('unauthenticated', () => { if (me) { me = null; emailView('Sesija baigėsi – prisijunkite iš naujo.'); } });
@@ -140,8 +138,8 @@ window.addEventListener('unauthenticated', () => { if (me) { me = null; emailVie
   try {
     const r = await get('/api/account/me');
     setCsrf(r.csrf); me = {...r, isNew: false};
-    // Opening the site while signed in leads to the company used last; the list is at "/#imones".
-    if (!location.hash && !nextUrl()) { const go = r.companies.length === 1 ? r.companies[0] : r.companies.find((c) => c.slug === lastSlug()); if (go) { location.replace(go.url); return; } }
+    // Opening the site while signed in leads to the default company; the list is at "/#imones".
+    if (!location.hash && !nextUrl()) { const go = defaultOf(r.companies); if (go) { location.replace(go.url); return; } }
     if (nextUrl()) { location.replace(nextUrl()); return; }
     companiesView();
   } catch (e) {

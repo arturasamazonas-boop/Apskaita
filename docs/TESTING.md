@@ -21,7 +21,7 @@ All tests run against a real PostgreSQL 16 database. They drop and recreate the 
 | `node test-browser/calendar-recurring.mjs [dir]` | Tax calendar from the menu (marking i.SAF as filed with a number), a recurring invoice template created from the Sales tab and its drafts, the cost-of-sales calculation from stock movements (3 × 6,00 = 18,00) and vacation pay by VDU in a payroll sheet |
 | `node test-browser/open-access.mjs` | With `OPEN_ACCESS=true` the app opens without the login form |
 | `node test-browser/corrections.mjs [dir]` | Product cards for purchase lines on the review screen and their creation on approval; the cost of the sale in Didžioji knyga; a ledger entry added, changed and deleted there; a sales invoice corrected on the invoice itself and then deleted; pay-outs per employee on the payroll sheet and their effect on GPM313 |
-| `node test-browser/accounts.mjs [dir]` | Accounts: registration with a 6-digit e-mail code (a wrong code first), a first and a second company, moving between them from the top bar and with Alt+I on the same section, staying signed in, inviting a member who then sees only that company, sign-out and return to the page asked for |
+| `node test-browser/accounts.mjs [dir]` | Accounts: registration with a 6-digit e-mail code (a wrong code first), a first and a second company, moving between them with the drop-down in the top bar on the same section, staying signed in and landing in the default company (which the person chooses), inviting a member who then sees only that company, sign-out and return to the page asked for |
 | `npm run perf` | 10,000-document timings ([PERFORMANCE.md](PERFORMANCE.md)) |
 
 ## Acceptance scenarios → tests

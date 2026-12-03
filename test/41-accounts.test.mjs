@@ -229,6 +229,22 @@ test('renaming follows both ways; an archived company leaves the lists', async (
   assert.equal((await jonas.get(`/c/${secondCo.slug}/api/me`)).status, 404);
 });
 
+test('the default company opens after signing in: the first one until the person chooses another; only their own', async () => {
+  const p = client(); await p.signIn('numatytoji@test.lt');
+  const a = (await p.post('/api/account/companies', {name: 'UAB Zeta'})).body;
+  const b = (await p.post('/api/account/companies', {name: 'UAB Alfa'})).body;
+  const list = async () => (await p.get('/api/account/me')).body.companies.map((x) => [x.name, x.isDefault]);
+  assert.deepEqual(await list(), [['UAB Zeta', true], ['UAB Alfa', false]], 'the default first, the rest by name');
+  assert.equal((await p.put('/api/account/default', {companyId: b.id})).status, 200);
+  assert.deepEqual(await list(), [['UAB Alfa', true], ['UAB Zeta', false]]);
+  const again = client(); const v = await again.signIn('numatytoji@test.lt');
+  assert.equal(v.body.companies.find((x) => x.isDefault).name, 'UAB Alfa', 'kept across sign-ins');
+  const foreign = (await jonas.get('/api/account/me')).body.companies[0];
+  assert.equal((await p.put('/api/account/default', {companyId: foreign.id})).status, 404);
+  assert.equal((await p.del(`/api/account/companies/${b.id}`)).status, 200);
+  assert.deepEqual(await list(), [['UAB Zeta', true]], 'an archived default falls back');
+});
+
 test('an environment that existed before accounts belongs to the addresses named in ACCOUNT_ENVIRONMENTS', async () => {
   const owner = client(); const v = await owner.signIn('savininkas@test.lt');
   assert.equal(v.body.isNew, false, 'the address was prepared at start-up');
