@@ -29,6 +29,8 @@ export function loadConfig(env = process.env) {
     accountMaxCompanies: Math.max(Number(env.ACCOUNT_MAX_COMPANIES || 20), 1),             // created by one person
     accountMaxCompaniesTotal: Math.max(Number(env.ACCOUNT_MAX_COMPANIES_TOTAL || 30), 1),   // in this installation
     // Environments that existed before accounts and who gets them: "main=jonas@x.lt|ona@y.lt,ieva=ieva@z.lt".
+    // The demo company: an earlier environment open to everyone, signed in or not, as one shared user ("" – none).
+    accountDemo: String(env.ACCOUNT_DEMO ?? 'test').trim().toLowerCase(),
     accountEnvironments: String(env.ACCOUNT_ENVIRONMENTS || '').split(',').map((x) => x.trim()).filter(Boolean).map((x) => { const [name, emails = ''] = x.split('='); return {name: name.trim().toLowerCase(), emails: emails.split('|').map((e) => e.trim().toLowerCase()).filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e))}; }).filter((x) => /^[a-z][a-z0-9-]{1,30}$/.test(x.name) && x.emails.length),
     jobStaleMinutes: Math.max(5, Number(env.JOB_STALE_MINUTES || 15)),
     jobConcurrency: Math.max(1, Number(env.JOB_CONCURRENCY || 2)),

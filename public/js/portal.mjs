@@ -14,14 +14,16 @@ function emailView(message = '', value = '') {
   const email = input({type: 'email', autocomplete: 'email', required: true, value, placeholder: 'vardas@imone.lt'});
   const err = h('p', {class: 'form-error', role: 'alert'}, message);
   const btn = h('button', {class: 'btn btn-primary btn-block'}, 'Gauti kodą');
+  const demoLink = h('div', {class: 'login-demo'});
   clear(root, h('main', {class: 'login'}, h('form', {class: 'card login-card', onsubmit: async (e) => {
     e.preventDefault(); err.textContent = ''; btn.disabled = true;
     try { const r = await post('/api/account/code', {email: email.value}); codeView(email.value.trim(), r); }
     catch (x) { if (x.body?.code === 'too_soon') return codeView(email.value.trim(), {minutes: 10, resendIn: x.body.wait || 60}); err.textContent = x.message; btn.disabled = false; }
   }}, h('h1', null, 'Apskaita'),
   h('p', {class: 'muted'}, 'Prisijunkite arba užsiregistruokite savo el. paštu. Atsiųsime 6 skaitmenų kodą – slaptažodžio nereikia.'),
-  field('El. paštas', email), err, btn)));
+  field('El. paštas', email), err, btn, demoLink)));
   email.focus();
+  get('/api/account/demo').then((r) => { if (r.demo) clear(demoLink, h('span', null, 'Norite tik apsižvalgyti?'), h('a', {class: 'btn btn-block', href: r.demo.url}, 'Atidaryti demonstracinę įmonę'), h('span', {class: 'hint'}, 'Be prisijungimo. Duomenys bendri visiems lankytojams.')); }).catch(() => {});
 }
 
 function codeView(email, info) {
@@ -39,7 +41,7 @@ function codeView(email, info) {
     try {
       const r = await post('/api/account/verify', {email, code: code.value});
       clearInterval(timer); setCsrf(r.csrf);
-      me = {user: r.user, companies: r.companies, isNew: r.isNew};
+      me = {user: r.user, companies: r.companies, demo: r.demo, isNew: r.isNew};
       afterSignIn();
     } catch (x) { err.textContent = x.message; code.value = ''; code.focus(); btn.disabled = false; busy = false; }
   };
@@ -100,7 +102,8 @@ function companiesView() {
         h('h2', null, me.isNew ? 'Sveiki prisijungę!' : 'Jūsų vardas'), h('p', {class: 'muted'}, 'Įrašykite vardą – jis bus rodomas įmonių nariams ir dokumentuose, kuriuos patvirtinsite.'),
         h('div', {class: 'new-company-row'}, profile, h('button', {class: 'btn'}, 'Išsaugoti'))) : null,
       h('div', {class: 'portal-head'}, h('h1', null, 'Jūsų įmonės'),
-        me.companies.length ? h('button', {class: 'btn btn-primary', onclick: newCompanyDialog}, '+ Nauja įmonė') : null),
+        h('div', {class: 'actions'}, me.demo ? h('a', {class: 'btn', href: me.demo.url, title: 'Bendra visiems: galima žiūrėti ir bandyti įvesti duomenis'}, 'Demonstracinė įmonė') : null,
+          me.companies.length ? h('button', {class: 'btn btn-primary', onclick: newCompanyDialog}, '+ Nauja įmonė') : null)),
       me.companies.length
         ? h('div', null, h('ul', {class: 'card company-list'}, rows),
           me.companies.length > 1 ? h('p', {class: 'hint'}, '★ žymi įmonę, kuri atsidaro prisijungus. Kitą pasirinksite paspaudę ☆.') : null)

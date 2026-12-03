@@ -16,12 +16,12 @@ import {TEST_DB} from '../test/helpers.mjs';
 const shots = process.argv[2] || process.env.SCREENSHOT_DIR || path.join(ROOT, 'var', 'screenshots');
 await fs.mkdir(shots, {recursive: true});
 const mainDb = new URL(TEST_DB).pathname.slice(1);
-const dropDbs = async () => { const c = new pg.Client({connectionString: TEST_DB}); await c.connect(); try { for (const r of (await c.query(`SELECT datname FROM pg_database WHERE datname ~ $1`, [`^${mainDb}_(accounts|c[0-9]+)$`])).rows) await c.query(`DROP DATABASE IF EXISTS "${r.datname}" WITH (FORCE)`); } finally { await c.end(); } };
+const dropDbs = async () => { const c = new pg.Client({connectionString: TEST_DB}); await c.connect(); try { for (const r of (await c.query(`SELECT datname FROM pg_database WHERE datname ~ $1`, [`^${mainDb}_(accounts|demo|c[0-9]+)$`])).rows) await c.query(`DROP DATABASE IF EXISTS "${r.datname}" WITH (FORCE)`); } finally { await c.end(); } };
 { const a = createPool(TEST_DB); await a.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;'); await a.end(); }
 await dropDbs();
 const storageDir = await fs.mkdtemp(path.join(os.tmpdir(), 'apskaita-accb-'));
 const mails = [];
-const config = {...loadConfig({NODE_ENV: 'test', DATABASE_URL: TEST_DB, STORAGE_DIR: storageDir, STORAGE_BACKEND: 'postgres', ACCOUNTS: 'true', TENANTS: ''}), fxUrl: '', accountsKeepCodes: true};
+const config = {...loadConfig({NODE_ENV: 'test', DATABASE_URL: TEST_DB, STORAGE_DIR: storageDir, STORAGE_BACKEND: 'postgres', ACCOUNTS: 'true', TENANTS: 'demo', ACCOUNT_DEMO: 'demo'}), fxUrl: '', accountsKeepCodes: true};
 const acc = await createAccounts(config, {log: {info() {}, warn() {}, error: console.error}, env: {}, mailer: async (m) => { mails.push(m); }});
 const server = http.createServer(acc.handle); await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -153,6 +153,28 @@ try {
     await page.getByLabel('6 skaitmenų kodas').fill(codeFor('arturas@test.lt'));
     await page.waitForURL(/\/c\/pirmoji\/#\/pardavimai$/);
     await page.getByRole('heading', {name: 'Pardavimai'}).waitFor();
+  });
+
+  await step('the demo company: from the top bar when signed in; from the sign-in page without signing in', async () => {
+    const sw = page.getByLabel('Įmonė', {exact: true});
+    await sw.locator('option', {hasText: '(demonstracija)'}).waitFor({state: 'attached'});
+    await sw.selectOption({label: 'Demo (demonstracija)'});
+    await page.waitForURL(/\/c\/demo\/#\/pardavimai$/);
+    await page.getByText('Demonstracija · bendri duomenys').waitFor();
+    await page.getByRole('button', {name: 'Atsijungti'}).waitFor();   // still her own session
+    await page.screenshot({path: path.join(shots, '45-demonstracija.png')});
+    const guest = await (await browser.newContext({locale: 'lt-LT'})).newPage();
+    guest.on('pageerror', (e) => errors.push(`guest: ${e.message}`));
+    await guest.goto(base + '/');
+    await guest.getByRole('link', {name: 'Atidaryti demonstracinę įmonę'}).click();
+    await guest.waitForURL(/\/c\/demo\//);
+    await guest.getByRole('heading', {name: 'Apžvalga'}).waitFor();
+    await guest.getByRole('button', {name: 'Prisijungti'}).waitFor();
+    assert.equal(await guest.getByLabel('Įmonė', {exact: true}).count(), 0, 'no list of companies for a visitor');
+    await guest.screenshot({path: path.join(shots, '46-demonstracija-neprisijungus.png')});
+    await guest.goto(base + '/');
+    await guest.getByRole('link', {name: 'Atidaryti demonstracinę įmonę'}).waitFor();
+    await guest.screenshot({path: path.join(shots, '47-prisijungimas-su-demo.png')});
   });
 
   assert.deepEqual(errors, [], `browser errors:\n${errors.join('\n')}`);
