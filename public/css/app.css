@@ -327,3 +327,5 @@ button.co-star { cursor: pointer; } button.co-star:hover { color: #b7791f; backg
 select.co-switch { align-self: center; width: auto; max-width: 16rem; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.35); color: var(--brand-ink); border-radius: var(--radius); padding: .25rem .5rem; font: inherit; font-weight: 600; cursor: pointer; text-overflow: ellipsis; }
 select.co-switch:hover { background: rgba(255,255,255,.2); }
 select.co-switch option { color: #1d2733; background: #fff; font-weight: 400; }
+.co-demo { align-self: center; font-weight: 600; color: var(--brand-ink); padding: .25rem .5rem; }
+.login-demo:not(:empty) { display: grid; gap: .4rem; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border); text-align: center; color: var(--muted); }

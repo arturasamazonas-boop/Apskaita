@@ -176,8 +176,10 @@ function shell() {
     h('header', {class: 'topbar'}, toggle, h('a', {class: 'brand', href: '#/apzvalga'}, 'Apskaita', ENV_LABEL ? h('span', {class: 'env-badge', title: 'Atskira testinė aplinka su savo duomenimis'}, `Testinė aplinka: ${ENV_LABEL}`) : null, !ACCOUNTS && state.company?.name ? h('span', {class: 'brand-company'}, state.company.name) : null),
       ACCOUNTS ? companySwitch() : null,
       searchBox(),
-      h('div', {class: 'userbox'}, h('span', null, `${state.user.name || state.user.email} · ${{admin: 'Administratorius', accountant: 'Buhalteris', readonly: 'Tik skaitymas'}[state.user.role]}`),
-        h('button', {class: 'btn btn-small', onclick: logout}, 'Atsijungti'))),
+      isDemo() ? h('div', {class: 'userbox'}, h('span', {title: 'Šiuos duomenis mato ir keičia visi lankytojai'}, 'Demonstracija · bendri duomenys'),
+        h('button', {class: 'btn btn-small', id: 'demo-exit', onclick: () => { location.href = '/'; }}, 'Prisijungti'))
+        : h('div', {class: 'userbox'}, h('span', null, `${state.user.name || state.user.email} · ${{admin: 'Administratorius', accountant: 'Buhalteris', readonly: 'Tik skaitymas'}[state.user.role]}`),
+          h('button', {class: 'btn btn-small', onclick: logout}, 'Atsijungti'))),
     menubar, toolbar, main);
 }
 document.addEventListener('click', (e) => { if (menubar && !menubar.contains(e.target)) closeMenus(); });
@@ -193,19 +195,26 @@ async function logout() {
 /** With accounts: back to the portal to sign in (and then here again), or to the list when this company is not the user's. */
 function toPortal(signIn) { location.href = signIn ? `/?next=${encodeURIComponent(`${BASE}/${location.hash}`)}` : '/#imones'; }
 
+/** The demo company: one shared user for everyone, signed in or not. */
+const isDemo = () => ACCOUNTS && state.user?.email === 'demo@apskaita.local';
+
 /** A plain drop-down with the names of the user's companies in the top bar: choosing one opens it, on the same section. */
 function companySwitch() {
   const MANAGE = '__manage';
-  const sel = h('select', {class: 'co-switch', 'aria-label': 'Įmonė', title: 'Pereiti į kitą įmonę'}, h('option', {value: `${BASE}/`, selected: true}, state.company?.name || 'Įmonė'));
+  const here = `${BASE}/`;
+  const sel = h('select', {class: 'co-switch', 'aria-label': 'Įmonė', title: 'Pereiti į kitą įmonę'}, h('option', {value: here, selected: true}, state.company?.name || 'Įmonė'));
   sel.onchange = () => {
     if (sel.value === MANAGE) { location.href = '/#imones'; return; }
     const section = location.hash.split('?')[0].split('/')[1] || '';
     location.href = `${sel.value}${section ? `#/${section}` : ''}`;
   };
   api('GET', '/api/account/me', undefined, {root: true}).then((r) => {
-    clear(sel, r.companies.map((c) => h('option', {value: c.url, selected: c.url === `${BASE}/`}, c.name)),
+    const demo = r.demo ? [h('option', {value: r.demo.url, selected: r.demo.url === here}, `${r.demo.name} (demonstracija)`)] : [];
+    clear(sel, r.companies.map((c) => h('option', {value: c.url, selected: c.url === here}, c.name)), demo,
       h('option', {disabled: true}, '──────────'), h('option', {value: MANAGE}, 'Tvarkyti įmones…'));
-  }).catch(() => {});
+    const exit = document.getElementById('demo-exit');
+    if (exit) { exit.textContent = 'Atsijungti'; exit.onclick = logout; }
+  }).catch(() => { if (isDemo()) sel.replaceWith(h('span', {class: 'co-demo'}, state.company?.name || 'Demonstracija')); });   // a visitor who is not signed in has no other companies
   return sel;
 }
 

@@ -141,7 +141,7 @@ export async function createAccounts(config, {log = console, env = process.env, 
     const rows = (await pool.query(`SELECT c.id, c.slug, c.name, c.legacy_env, m.role, m.last_opened_at, m.created_at AS joined, u.default_company_id,
         (SELECT count(*)::int FROM memberships x WHERE x.company_id=c.id) AS members
       FROM memberships m JOIN companies c ON c.id=m.company_id JOIN account_users u ON u.id=m.user_id
-      WHERE m.user_id=$1 AND c.archived_at IS NULL ORDER BY m.created_at, c.id`, [userId])).rows;
+      WHERE m.user_id=$1 AND c.archived_at IS NULL AND c.legacy_env IS DISTINCT FROM $2::text ORDER BY m.created_at, c.id`, [userId, demoEnv || null])).rows;
     const def = rows.find((c) => String(c.id) === String(c.default_company_id)) || rows.find((c) => c.legacy_env === 'main') || rows[0];
     return rows.map((c) => ({id: String(c.id), slug: c.slug, name: c.name, role: c.role, lastOpened: c.last_opened_at, members: c.members, url: `/c/${c.slug}/`, isDefault: c === def}))
       .sort((x, y) => (y.isDefault - x.isDefault) || x.name.localeCompare(y.name, 'lt'));
@@ -183,6 +183,20 @@ export async function createAccounts(config, {log = console, env = process.env, 
     }
     return {id: String(c.id), slug: c.slug, name: c.name, role: 'admin', url: `/c/${c.slug}/`};
   }
+
+  // ---------------------------------------------------------------- the demo company
+  // One of the earlier environments, open to everyone – signed in or not – as one shared user: anyone may look
+  // around and enter data, and everyone sees the same.
+  const demoEnv = config.accountDemo && (config.tenants || []).includes(config.accountDemo) ? config.accountDemo : '';
+  const DEMO_USER = {email: 'demo@apskaita.local', name: 'Demonstracija', role: 'accountant'};
+  const DEMO_COOKIE = 'demo';
+  let demoRow = null, demoAt = 0;
+  async function demoCompany() {
+    if (!demoEnv) return null;
+    if (Date.now() - demoAt > 60000) { demoRow = (await pool.query('SELECT * FROM companies WHERE legacy_env=$1 AND archived_at IS NULL', [demoEnv])).rows[0] || null; demoAt = Date.now(); }
+    return demoRow;
+  }
+  const demoInfo = async () => { const c = await demoCompany(); return c ? {name: c.name, url: `/c/${c.slug}/`} : null; };
 
   async function membership(userId, key, by = 'slug') {
     return (await pool.query(`SELECT c.*, m.role FROM companies c JOIN memberships m ON m.company_id=c.id AND m.user_id=$1 WHERE c.${by === 'id' ? 'id' : 'slug'}=$2 AND c.archived_at IS NULL`, [userId, key])).rows[0] || null;
@@ -243,19 +257,22 @@ export async function createAccounts(config, {log = console, env = process.env, 
   sweeper.unref?.();
 
   // ---------------------------------------------------------------- environments that existed before accounts
-  for (const {name, emails} of config.accountEnvironments || []) {
+  const legacy = new Map((config.accountEnvironments || []).map((x) => [x.name, x.emails]));
+  if (demoEnv && !legacy.has(demoEnv)) legacy.set(demoEnv, []);
+  for (const [name, emails] of legacy) {
     if (name !== 'main' && !(config.tenants || []).includes(name)) { log.warn?.(`[paskyros] ACCOUNT_ENVIRONMENTS: aplinkos „${name}“ nėra (TENANTS).`); continue; }
     try {
+      if (name === demoEnv) await ensureDatabase(mainUrl, tenantDatabaseUrl(mainUrl, name, env));
       let c = (await pool.query('SELECT * FROM companies WHERE legacy_env=$1', [name])).rows[0];
       if (!c) {
         // Its name comes from the environment's own company settings.
         let label = name === 'main' ? 'Pagrindinė įmonė' : name.charAt(0).toUpperCase() + name.slice(1);
         const cl = new pg.Client({connectionString: name === 'main' ? mainUrl : tenantDatabaseUrl(mainUrl, name, env)});
         try { await cl.connect(); label = (await cl.query('SELECT name FROM company_settings WHERE id=1')).rows[0]?.name || label; } catch { /* not created yet */ } finally { await cl.end().catch(() => {}); }
-        c = await tx(pool, async (db) => (await db.query('INSERT INTO companies(slug, name, legacy_env) VALUES ($1,$2,$3) RETURNING *', [await freeSlug(db, name === 'main' ? label : name), label, name])).rows[0]);
+        c = await tx(pool, async (db) => (await db.query('INSERT INTO companies(slug, name, legacy_env) VALUES ($1,$2,$3) RETURNING *', [await freeSlug(db, name === demoEnv ? 'demo' : name === 'main' ? label : name), label, name])).rows[0]);
         log.info?.(`[paskyros] aplinka „${name}“ → įmonė /c/${c.slug}/ („${label}“)`);
       }
-      for (const email of emails) {
+      for (const email of name === demoEnv ? [] : emails) {   // the demo company has no members: it is everyone's
         const u = (await pool.query(`INSERT INTO account_users(email) VALUES ($1) ON CONFLICT (email) DO UPDATE SET email=EXCLUDED.email RETURNING id`, [email])).rows[0];
         await pool.query(`INSERT INTO memberships(company_id, user_id, role) VALUES ($1,$2,'admin') ON CONFLICT (company_id, user_id) DO NOTHING`, [c.id, u.id]);
       }
@@ -278,11 +295,12 @@ export async function createAccounts(config, {log = console, env = process.env, 
     const b = await readJson(req);
     const r = await verifyCode(b.email, b.code, {name: b.name, userAgent: req.headers['user-agent']});
     res.setHeader('Set-Cookie', cookieHeader(r.token, config.accountSessionDays * 86400));
-    return {user: r.user, csrf: r.csrf, isNew: r.isNew, companies: await companiesOf(r.user.id)};
+    return {user: r.user, csrf: r.csrf, isNew: r.isNew, companies: await companiesOf(r.user.id), demo: await demoInfo()};
   }, {public: true});
+  router.get('/api/account/demo', async () => ({demo: await demoInfo()}), {public: true});
   router.get('/api/account/me', async ({user, sess, res, token}) => {
     if (sess.renew) res.setHeader('Set-Cookie', cookieHeader(token, config.accountSessionDays * 86400));
-    return {user, csrf: sess.csrf, companies: await companiesOf(user.id), limits: {companies: config.accountMaxCompanies}};
+    return {user, csrf: sess.csrf, companies: await companiesOf(user.id), demo: await demoInfo(), limits: {companies: config.accountMaxCompanies}};
   });
   router.post('/api/account/logout', async ({res, sess}) => {
     await pool.query('DELETE FROM account_sessions WHERE token_hash=$1', [sess.tokenHash]);
@@ -430,18 +448,29 @@ export async function createAccounts(config, {log = console, env = process.env, 
           // The page itself carries no data: it is the same for everyone and asks the API who is signed in.
           return await serveStatic(res, publicDir, rest, {basePath: `/c/${slug}`, accounts: true});
         }
-        const sess = await session(parseCookies(req.headers.cookie)[COOKIE] || '');
-        if (!sess) return send(res, 401, {error: 'Prisijunkite.', code: 'unauthenticated'});
-        const c = await membership(sess.user.id, slug);
-        if (!c) return send(res, 404, {error: 'Įmonė nerasta arba neturite prieigos.', code: 'no_company'});
+        const cookies = parseCookies(req.headers.cookie);
+        const demo = await demoCompany();
+        let sess = null, c = null, who = null;
+        if (demo && demo.slug === slug) {
+          // The shared user; the CSRF token is tied to a cookie of this browser.
+          let t = cookies[DEMO_COOKIE] || '';
+          if (!/^[a-f0-9]{32}$/.test(t)) { t = crypto.randomBytes(16).toString('hex'); res.setHeader('Set-Cookie', `${DEMO_COOKIE}=${t}; HttpOnly; SameSite=Lax; Path=/c/${slug}/; Max-Age=${30 * 86400}${config.secureCookies ? '; Secure' : ''}`); }
+          c = demo; who = {...DEMO_USER, csrf: sha(`${secret}|demo|${t}`).slice(0, 40)};
+        } else {
+          sess = await session(cookies[COOKIE] || '');
+          if (!sess) return send(res, 401, {error: 'Prisijunkite.', code: 'unauthenticated'});
+          c = await membership(sess.user.id, slug);
+          if (!c) return send(res, 404, {error: 'Įmonė nerasta arba neturite prieigos.', code: 'no_company'});
+          who = {email: sess.user.email, name: sess.user.name, role: c.role, csrf: sess.csrf};
+        }
         let entry;
         try { entry = await appFor(c); } catch (e) { log.error?.(`[paskyros] /c/${slug}/ nepaleista: ${e.message}`); return send(res, 503, {error: 'Įmonės duomenų bazė šiuo metu nepasiekiama. Pabandykite po minutės.', code: 'unavailable'}); }
-        if (rest === '/api/me') pool.query('UPDATE memberships SET last_opened_at=now() WHERE company_id=$1 AND user_id=$2', [c.id, sess.user.id]).then(() => pool.query('UPDATE companies SET last_opened_at=now() WHERE id=$1', [c.id])).catch(() => {});
-        req.accountUser = {email: sess.user.email, name: sess.user.name, role: c.role, csrf: sess.csrf};
+        if (rest === '/api/me' && sess) pool.query('UPDATE memberships SET last_opened_at=now() WHERE company_id=$1 AND user_id=$2', [c.id, sess.user.id]).then(() => pool.query('UPDATE companies SET last_opened_at=now() WHERE id=$1', [c.id])).catch(() => {});
+        req.accountUser = who;
         req.accountUsers = entry.users;
         req.url = rest + url.search;
         // The company's own name follows what is typed into its settings.
-        if (req.method === 'PUT' && rest === '/api/settings/company') res.on('finish', () => { if (res.statusCode === 200) entry.app.pool.query('SELECT name FROM company_settings WHERE id=1').then((r) => r.rows[0]?.name && pool.query('UPDATE companies SET name=$2 WHERE id=$1', [c.id, r.rows[0].name])).catch(() => {}); });
+        if (sess && req.method === 'PUT' && rest === '/api/settings/company') res.on('finish', () => { if (res.statusCode === 200) entry.app.pool.query('SELECT name FROM company_settings WHERE id=1').then((r) => r.rows[0]?.name && pool.query('UPDATE companies SET name=$2 WHERE id=$1', [c.id, r.rows[0].name])).catch(() => {}); });
         return await entry.app.handle(req, res);
       }
       // Old addresses of the test environments lead to their companies.

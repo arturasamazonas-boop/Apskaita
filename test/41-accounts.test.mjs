@@ -18,7 +18,7 @@ const mainDb = new URL(TEST_DB).pathname.slice(1);
 async function dropCompanyDbs() {
   const c = new pg.Client({connectionString: TEST_DB}); await c.connect();
   try {
-    const rows = (await c.query(`SELECT datname FROM pg_database WHERE datname ~ $1`, [`^${mainDb}_(accounts|c[0-9]+)$`])).rows;
+    const rows = (await c.query(`SELECT datname FROM pg_database WHERE datname ~ $1`, [`^${mainDb}_(accounts|demo|c[0-9]+)$`])).rows;
     for (const r of rows) await c.query(`DROP DATABASE IF EXISTS "${r.datname}" WITH (FORCE)`);
   } finally { await c.end(); }
 }
@@ -61,7 +61,7 @@ before(async () => {
   await dropCompanyDbs();
   storageDir = await fs.mkdtemp(path.join(os.tmpdir(), 'apskaita-acc-'));
   clock = Date.parse('2026-12-01T08:00:00Z'); mails = [];
-  const config = {...loadConfig({NODE_ENV: 'test', DATABASE_URL: TEST_DB, STORAGE_DIR: storageDir, STORAGE_BACKEND: 'postgres', ACCOUNTS: 'true', TENANTS: '', ACCOUNT_ENVIRONMENTS: 'main=Savininkas@Test.lt', ACCOUNT_MAX_COMPANIES: '3'}), fxUrl: '', accountsKeepCodes: true};
+  const config = {...loadConfig({NODE_ENV: 'test', DATABASE_URL: TEST_DB, STORAGE_DIR: storageDir, STORAGE_BACKEND: 'postgres', ACCOUNTS: 'true', TENANTS: 'demo', ACCOUNT_DEMO: 'demo', ACCOUNT_ENVIRONMENTS: 'main=Savininkas@Test.lt', ACCOUNT_MAX_COMPANIES: '3'}), fxUrl: '', accountsKeepCodes: true};
   acc = await createAccounts(config, {log: quiet, env: {}, now, mailer: async (m) => { mails.push(m); }});
   server = http.createServer(acc.handle); await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -243,6 +243,28 @@ test('the default company opens after signing in: the first one until the person
   assert.equal((await p.put('/api/account/default', {companyId: foreign.id})).status, 404);
   assert.equal((await p.del(`/api/account/companies/${b.id}`)).status, 200);
   assert.deepEqual(await list(), [['UAB Zeta', true]], 'an archived default falls back');
+});
+
+test('the demo company: open to everyone without signing in, as one shared user; signed-in people reach it too', async () => {
+  const guest = client();
+  const info = (await guest.get('/api/account/demo')).body.demo;
+  assert.equal(info.url, '/c/demo/');
+  const me = await guest.get('/c/demo/api/me');
+  assert.equal(me.status, 200); assert.equal(me.body.user.email, 'demo@apskaita.local'); assert.equal(me.body.user.role, 'accountant');
+  // Entering data needs the token given to this browser; another site cannot post on its behalf.
+  assert.equal((await guest.post('/c/demo/api/products', {name: 'Be žetono', kind: 'goods'})).status, 403);
+  const withToken = async (c, token, body) => fetch(`${base}/c/demo/api/products`, {method: 'POST', headers: {cookie: c.cookie(), 'content-type': 'application/json', 'x-csrf-token': token}, body: JSON.stringify(body)});
+  assert.equal((await withToken(guest, me.body.csrf, {name: 'Svečio prekė', kind: 'goods'})).status, 200);
+  // Someone else – a second visitor – sees the same data.
+  const other = client(); await other.get('/c/demo/api/me');
+  assert.equal((await other.get('/c/demo/api/products')).body.items.some((x) => x.name === 'Svečio prekė'), true);
+  // The shared user manages neither the company's settings nor its users.
+  const s = await other.get('/c/demo/api/me');
+  assert.equal((await fetch(`${base}/c/demo/api/users`, {method: 'POST', headers: {cookie: other.cookie(), 'content-type': 'application/json', 'x-csrf-token': s.body.csrf}, body: '{}'})).status, 409);
+  // A signed-in person is offered the demo, but it is not one of their companies; their own stay closed to guests.
+  const mine = (await jonas.get('/api/account/me')).body;
+  assert.equal(mine.demo.url, '/c/demo/'); assert.equal(mine.companies.some((x) => x.slug === 'demo'), false);
+  assert.equal((await guest.get(`${mine.companies[0].url}api/me`)).status, 401);
 });
 
 test('an environment that existed before accounts belongs to the addresses named in ACCOUNT_ENVIRONMENTS', async () => {

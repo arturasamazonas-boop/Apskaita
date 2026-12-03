@@ -10,6 +10,7 @@
 - **Įmonės.** Prisijungęs žmogus gali susikurti kelias įmones. Kiekviena įmonė turi atskirą duomenų bazę ir adresą `/c/<pavadinimas>/`. Įmonės programa paleidžiama ją atidarius ir sustabdoma po 20 min. be naudojimo (jei nėra laukiančių užduočių).
 - **Numatytoji įmonė.** Prisijungus iš karto atsidaro numatytoji įmonė. Kol žmogus nepasirinko kitos, tai pagrindinė (`main`) įmonė, jei jis jos narys, kitu atveju – pirmoji jo įmonė. Keičiama įmonių sąraše paspaudus ☆ prie įmonės.
 - **Perėjimas tarp įmonių.** Programos viršuje – išskleidžiamas sąrašas su įmonių pavadinimais: pasirinkus atsidaro ta įmonė, tas pats skyrius. Sąrašo apačioje „Tvarkyti įmones…“ atidaro įmonių sąrašą: nauja įmonė, numatytoji, o prie kiekvienos įmonės „Nariai ir nustatymai“ (pavadinimas, nariai, archyvavimas).
+- **Demonstracinė įmonė.** Viena iš buvusių aplinkų (`ACCOUNT_DEMO`, numatyta `test`) atvira visiems: neprisijungus – nuoroda prisijungimo lange, prisijungus – įmonių sąraše viršuje ir mygtukas įmonių puslapyje. Visi joje dirba kaip vienas bendras naudotojas (buhalterio teisės): galima žiūrėti ir įvesti duomenis, o ką įveda vienas, mato visi. Įmonės nustatymų ir naudotojų joje keisti negalima. Išjungiama `ACCOUNT_DEMO=` (tuščia reikšmė).
 - **Nariai.** Įmonės administratorius kviečia žmones el. paštu ir parenka teises: administratorius, buhalteris arba tik peržiūra. Jei žmogus jau turi paskyrą, įmonę mato iš karto; jei ne – ji atsiranda pirmą kartą prisijungus tuo adresu. Įmonėje turi likti bent vienas administratorius.
 - **Ribos.** Vienas žmogus gali sukurti iki 20 įmonių (`ACCOUNT_MAX_COMPANIES`), iš viso – iki 30 (`ACCOUNT_MAX_COMPANIES_TOTAL`). Nemokamame Neon plane (0,5 GB) tuščia įmonė užima apie 10–15 MB.
 
@@ -18,10 +19,10 @@
 Įjungus paskyras atvira prieiga be slaptažodžio nebeveikia, o buvusios aplinkos tampa įmonėmis. Kam jos priklauso, nurodo `ACCOUNT_ENVIRONMENTS`:
 
 ```
-ACCOUNT_ENVIRONMENTS=main=jonas@imone.lt,ieva=ieva@imone.lt|jonas@imone.lt,sonata=sonata@imone.lt,test=jonas@imone.lt
+ACCOUNT_ENVIRONMENTS=main=jonas@imone.lt,ieva=ieva@imone.lt|jonas@imone.lt,sonata=sonata@imone.lt
 ```
 
-- `main` – pagrindinė duomenų bazė (tikri duomenys), `ieva`, `sonata`, `test` – testinės aplinkos (`test` – demonstraciniai duomenys).
+- `main` – pagrindinė duomenų bazė (tikri duomenys), `ieva`, `sonata` – testinės aplinkos. `test` (demonstraciniai duomenys) priskirti nereikia: ji atvira visiems, žr. „Demonstracinė įmonė“.
 - Kelis adresus vienai aplinkai skiria `|`. Visi nurodyti žmonės tampa tos įmonės administratoriais; kitus jie pasikviečia patys.
 - Nenurodyta aplinka lieka nepasiekiama, kol jos neįrašysite. Duomenys nekeičiami.
 - Seni adresai `/ieva/`, `/sonata/`, `/test/` nukreipiami į atitinkamą įmonę.
