@@ -8,7 +8,7 @@ import {salesInvoiceForUser} from '../sales/service.mjs';
 import {listRecurring, saveRecurring, generateRecurring} from '../sales/recurring.mjs';
 import {todayVilnius} from '../invoices/context.mjs';
 import {emailDraft, sendInvoiceEmail, emailConfigured} from '../sales/email.mjs';
-import {startCorrection, annulInvoice} from '../sales/edit.mjs';
+import {startCorrection, annulInvoice, deleteInvoice} from '../sales/edit.mjs';
 
 export function register(r, {pool, config, storage}) {
   r.post('/api/manual-invoices', async ({req, user}) => createManualInvoice(pool, user, await readJson(req)));
@@ -28,6 +28,8 @@ export function register(r, {pool, config, storage}) {
   });
   r.post('/api/invoices/:id/correct', async ({user, params}) => { await salesInvoiceForUser(pool, user, params.id); return startCorrection(pool, user, params.id); });
   r.post('/api/invoices/:id/annul', async ({req, user, params}) => { await salesInvoiceForUser(pool, user, params.id); return annulInvoice(pool, user, params.id, await readJson(req)); });
+  // Delete an invoice outright (sales or purchase): registers, ledger and stock as if it had not been registered.
+  r.delete('/api/invoices/:id', async ({user, params}) => { await salesInvoiceForUser(pool, user, params.id); return deleteInvoice(pool, user, params.id); });
   r.post('/api/invoices/:id/credit-note', async ({req, user, params}) => createCreditNote(pool, user, params.id, await readJson(req)));
   r.get('/api/invoices/:id/pdf-link', async ({user, params}) => {
     requireCap(user, 'read');

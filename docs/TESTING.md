@@ -20,6 +20,7 @@ All tests run against a real PostgreSQL 16 database. They drop and recreate the 
 | `node test-browser/time-savers.mjs [dir]` | Vadovo suvestinė from the toolbar (8 key figures, monthly chart and P&L, 8-week forecast, XLSX download), the month-close checklist from the menu, global search with Ctrl+K and Enter, and bulk approval of a ready bank proposal |
 | `node test-browser/calendar-recurring.mjs [dir]` | Tax calendar from the menu (marking i.SAF as filed with a number), a recurring invoice template created from the Sales tab and its drafts, the cost-of-sales calculation from stock movements (3 × 6,00 = 18,00) and vacation pay by VDU in a payroll sheet |
 | `node test-browser/open-access.mjs` | With `OPEN_ACCESS=true` the app opens without the login form |
+| `node test-browser/corrections.mjs [dir]` | Product cards for purchase lines on the review screen and their creation on approval; the cost of the sale in Didžioji knyga; a ledger entry added, changed and deleted there; a sales invoice corrected on the invoice itself and then deleted; pay-outs per employee on the payroll sheet and their effect on GPM313 |
 | `npm run perf` | 10,000-document timings ([PERFORMANCE.md](PERFORMANCE.md)) |
 
 ## Acceptance scenarios → tests
@@ -182,3 +183,15 @@ The PDF and the web form were also checked visually: characters fall into the fo
 ## Exchange rates and revaluation (`23-fx`)
 
 See [FX.md](FX.md#tests).
+
+## Corrections in place, picture-only invoices, pay-outs (tests 36–40)
+
+| Test | What it checks |
+|---|---|
+| `36-boxed-table-scan` | A picture-only PDF (no text layer) with a fully ruled line table, a totals box, a document discount and a continuation page, made by the test itself: supplier beside the label with codes at the right edge, all lines with wrapped descriptions, totals, the discount spread over the lines; table rules erased from the picture. |
+| `37-purchase-cards-cost` | Purchase lines get product cards on approval; the next purchase finds the card by name; the sale books D 6000 / K inventory in the invoice's entry; goods without a card are pointed out. |
+| `38-ledger-edit-delete` | A manual entry edited and deleted in place with the old content in the audit log; reversal pairs; an entry made from a document re-booked after confirmation and never deleted; raw changes, locked periods and unbalanced results refused by the database. |
+| `39-invoice-edit-delete` | A goods invoice corrected on the same invoice and entry (quantity, buyer, cost, stock); deletion with the number given back or a gap reported; annulled, paid and credited invoices; a deleted purchase back in the inbox; locked period. |
+| `40-payroll-payments` | Pay-outs per employee booked D 4480 / K bank, limits and removal; GPM313 by pay-out dates (advance after the 15th, the rest next month), the two months adding up to the sheet. |
+
+`28-demo-environment` builds a year of demo data up to yesterday, so its figures move with the calendar; its profit bound is a range check, not an exact amount.

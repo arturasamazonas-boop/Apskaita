@@ -1,6 +1,6 @@
 // Ataskaitos: financial statements from the ledger, registers, aging, sales, drill-down, CSV/XLSX export, i.SAF, journal.
 import {isafView} from '../lib/isaf-view.mjs';
-import {h, clear, get, post, api, pageHeader, section, table, money, date, dateTime, guard, select, input, field, can, modal, toast, yearStart, monthStart, today, debounce, promptDialog} from '../core.mjs';
+import {h, clear, get, post, put, del, confirmDialog, api, pageHeader, section, table, money, date, dateTime, guard, select, input, field, can, modal, toast, yearStart, monthStart, today, debounce, promptDialog} from '../core.mjs';
 
 const REPORTS = [
   ['pelnas', 'profit-loss', 'Pelnas (nuostoliai) pagal sąskaitas', 'period'], ['balansas', 'balance-sheet', 'Balansas pagal sąskaitas', 'asOf'], ['bandomasis', 'trial-balance', 'Bandomasis balansas', 'period'],
@@ -20,10 +20,10 @@ export async function render(main, rest, state) {
   if (key === 'zurnalas') return journal(body, state, rest[1]);
   if (key === 'savikaina') return cogs(body, state);
   const def = REPORTS.find(([k]) => k === key) || REPORTS[0];
-  return reportView(body, def, rest);
+  return reportView(body, def, rest, state);
 }
 
-async function reportView(body, [key, name, title, mode], rest) {
+async function reportView(body, [key, name, title, mode], rest, state) {
   const params = new URLSearchParams(location.hash.split('?')[1] || '');
   const f = {from: input({type: 'date', value: params.get('from') || yearStart()}), to: input({type: 'date', value: params.get('to') || today()}), asOf: input({type: 'date', value: params.get('asOf') || today()}),
     account: input({value: params.has('account') ? params.get('account') : rest[1] || '', placeholder: 'visos; arba pradžia, pvz. 27', list: 'ledger-accounts', inputmode: 'numeric', autocomplete: 'off'}), groupBy: select(mode === 'purchases' ? [['account', 'Pagal sąskaitą'], ['supplier', 'Pagal tiekėją']] : [['month', 'Pagal mėnesį'], ['store', 'Pagal parduotuvę'], ['customer', 'Pagal pirkėją'], ['product', 'Pagal prekę']], params.get('groupBy') || (mode === 'purchases' ? 'account' : 'month'))};
@@ -44,7 +44,7 @@ async function reportView(body, [key, name, title, mode], rest) {
       if (drill && k === drill.column && v) {
         // A balance "as of" a date opens the account card for that year up to that date (opening balance included).
         if (drill.to === 'ledger') return h('a', {href: mode === 'asOf' ? `#/ataskaitos/knyga/${v}?from=${f.asOf.value.slice(0, 4)}-01-01&to=${f.asOf.value}` : `#/ataskaitos/knyga/${v}?from=${f.from.value}&to=${f.to.value}`}, v);
-        if (drill.to === 'entry') return h('button', {class: 'link', onclick: () => entryModal(v)}, `#${v}`);
+        if (drill.to === 'entry') return h('button', {class: 'link', onclick: () => entryModal(v, {state, onChange: () => guard(load)})}, `#${v}`);
       }
       if (k === 'description' && row.document_id) return h('a', {href: `#/dokumentai/${row.document_id}`}, v);
       return type === 'money' ? money(v) : type === 'date' ? date(v) : v ?? '';
@@ -67,19 +67,70 @@ async function reportView(body, [key, name, title, mode], rest) {
   // Ledger: the account box filters while typing (by the start of the account code); empty shows every operation.
   const accList = h('datalist', {id: 'ledger-accounts'});
   if (mode === 'ledger') f.account.addEventListener('input', debounce(() => { ledgerLimit = 500; guard(load); }, 350));
-  clear(body, h('div', {class: 'filters'}, inputs, accList, h('button', {class: 'btn btn-primary', onclick: () => { ledgerLimit = 500; guard(load); }}, 'Rodyti'), exportBtn('csv'), exportBtn('xlsx')), out);
+  clear(body, h('div', {class: 'filters'}, inputs, accList, h('button', {class: 'btn btn-primary', onclick: () => { ledgerLimit = 500; guard(load); }}, 'Rodyti'), exportBtn('csv'), exportBtn('xlsx'),
+    mode === 'ledger' && can(state?.user, 'approve') ? h('button', {class: 'btn', onclick: () => entryEditor(null, {onDone: () => guard(load)})}, '+ Naujas įrašas') : null),
+  mode === 'ledger' ? h('p', {class: 'hint'}, 'Spustelėkite įrašo numerį – atsidarys operacija, kurią galima pataisyti arba ištrinti. Kas buvo iki pakeitimo, lieka audito žurnale.') : null, out);
   await load();
 }
 
-async function entryModal(id) {
+async function entryModal(id, {state = null, onChange = () => {}} = {}) {
   const e = await get(`/api/journal/${id}`);
-  modal(`Įrašas #${e.id}`, h('div', null, h('p', null, `${date(e.entry_date)} · ${e.description} · šaltinis: ${e.source?.label || e.source_type}`),
+  const manual = ['manual', 'opening', 'adjustment', 'cogs'].includes(e.source_type);
+  const fixed = ['year_close', 'year_transfer'].includes(e.source_type) || e.reverses_entry_id;
+  const mayChange = state && can(state.user, 'approve');
+  const m = modal(`Įrašas #${e.id}`, h('div', null, h('p', null, `${date(e.entry_date)} · ${e.description} · šaltinis: ${e.source?.label || e.source_type}`, e.edited_at ? h('span', {class: 'badge badge-warn', title: `Pataisyta ${dateTime(e.edited_at)}`}, ' pataisytas') : null),
     e.source?.documentId ? h('a', {class: 'btn btn-small', href: `#/dokumentai/${e.source.documentId}`}, 'Šaltinio dokumentas') : null,
     e.source?.type === 'invoice' ? h('a', {class: 'btn btn-small', href: `#/${e.source.register === 'sales' ? 'pardavimai' : 'pirkimai'}/s/${e.source.id}`}, 'Sąskaita') : null,
     e.source?.type === 'bank_transaction' ? h('a', {class: 'btn btn-small', href: `#/bankas/tx/${e.source.id}`}, 'Banko operacija') : null,
     e.source?.type === 'payroll' ? h('a', {class: 'btn btn-small', href: e.source.href}, 'DU žiniaraštis') : null,
     ['depreciation', 'asset_disposal', 'cash_order', 'fx_revaluation'].includes(e.source?.type) ? h('a', {class: 'btn btn-small', href: e.source.href}, e.source.label) : null,
-    table([{label: 'Sąskaita', render: (l) => `${l.account_code} ${l.account_name}`}, {label: 'Debetas', num: true, render: (l) => (Number(l.debit) ? money(l.debit) : '')}, {label: 'Kreditas', num: true, render: (l) => (Number(l.credit) ? money(l.credit) : '')}, {label: 'Aprašymas', key: 'description'}], e.lines)), {wide: true});
+    table([{label: 'Sąskaita', render: (l) => `${l.account_code} ${l.account_name}`}, {label: 'Debetas', num: true, render: (l) => (Number(l.debit) ? money(l.debit) : '')}, {label: 'Kreditas', num: true, render: (l) => (Number(l.credit) ? money(l.credit) : '')}, {label: 'Aprašymas', key: 'description'}], e.lines),
+    mayChange ? h('div', {class: 'actions'},
+      !fixed ? h('button', {class: 'btn', onclick: () => { m.close(); entryEditor(e, {onDone: onChange}); }}, 'Taisyti') : null,
+      manual || e.source_type === 'reversal' ? h('button', {class: 'btn btn-danger', onclick: async () => {
+        if (!(await confirmDialog(`Ištrinti įrašą #${e.id}?`, 'Įrašas bus pašalintas iš didžiosios knygos (kartu su jo atšaukimo įrašu, jei toks yra). Jo turinys liks tik audito žurnale.', 'Ištrinti'))) return;
+        if (await guard(() => del(`/api/journal/${e.id}`), 'Įrašas ištrintas.')) { m.close(); onChange(); }
+      }}, 'Ištrinti') : h('span', {class: 'hint'}, 'Iš dokumento sukurtas įrašas trinamas ištrinant patį dokumentą.')) : null), {wide: true});
+}
+
+/** New manual entry (entry = null) or an existing entry changed in place. */
+async function entryEditor(entry, {onDone = () => {}} = {}) {
+  const accounts = await get('/api/accounts');
+  const accOpts = [['', '—'], ...accounts.filter((a) => a.active).map((a) => [a.code, `${a.code} ${a.name}`])];
+  const linked = entry && !['manual', 'opening', 'adjustment', 'cogs'].includes(entry.source_type);
+  const dt = input({type: 'date', value: entry ? String(entry.entry_date).slice(0, 10) : today(), required: true, disabled: !!linked});
+  const desc = input({value: entry?.description || '', required: true});
+  const kind = select([['manual', 'Rankinis įrašas'], ['opening', 'Pradiniai likučiai'], ['adjustment', 'Koregavimas']], 'manual');
+  const lines = [], box = h('tbody'), sums = h('p', {class: 'hint', 'aria-live': 'polite'});
+  const num = (v) => Number(String(v || '0').replace(',', '.')) || 0;
+  const total = () => {
+    const d = lines.reduce((a, l) => a + num(l.debit.value), 0), c = lines.reduce((a, l) => a + num(l.credit.value), 0);
+    sums.textContent = `Debetas ${money(d.toFixed(2))} · Kreditas ${money(c.toFixed(2))}${Math.abs(d - c) > 0.004 ? ` · skirtumas ${money((d - c).toFixed(2))}` : ' · sutampa'}`;
+    sums.className = Math.abs(d - c) > 0.004 ? 'banner banner-warn' : 'hint';
+  };
+  const addLine = (l = {}) => {
+    const row = {account: select(accOpts, l.account_code || ''), debit: input({inputmode: 'decimal', class: 'w-num', value: Number(l.debit) ? String(l.debit) : ''}), credit: input({inputmode: 'decimal', class: 'w-num', value: Number(l.credit) ? String(l.credit) : ''}), description: input({value: l.description || ''}), counterpartyId: l.counterparty_id || null};
+    const tr = h('tr', null, h('td', null, row.account), h('td', null, row.debit), h('td', null, row.credit), h('td', null, row.description),
+      h('td', null, h('button', {type: 'button', class: 'btn-icon', 'aria-label': 'Pašalinti eilutę', onclick: () => { lines.splice(lines.indexOf(row), 1); tr.remove(); total(); }}, '×')));
+    row.debit.addEventListener('input', total); row.credit.addEventListener('input', total);
+    lines.push(row); box.append(tr);
+  };
+  if (entry) for (const l of entry.lines) addLine(l); else { addLine(); addLine(); }
+  total();
+  const key = crypto.randomUUID();
+  const m = modal(entry ? `Taisyti įrašą #${entry.id}` : 'Naujas didžiosios knygos įrašas', h('form', {onsubmit: async (ev) => {
+    ev.preventDefault();
+    const body = {date: dt.value, description: desc.value, lines: lines.filter((l) => l.account.value).map((l) => ({account: l.account.value, debit: l.debit.value, credit: l.credit.value, description: l.description.value, counterpartyId: l.counterpartyId}))};
+    const r = entry
+      ? await guard(() => put(`/api/journal/${entry.id}`, {...body, ...(linked && {date: undefined, confirmLinked: true})}), 'Įrašas pataisytas.')
+      : await guard(() => post('/api/journal', {...body, kind: kind.value, idempotencyKey: key}), 'Įrašas užregistruotas.');
+    if (r) { m.close(); onDone(); }
+  }},
+  linked ? h('div', {class: 'banner banner-warn', role: 'alert'}, 'Šis įrašas sukurtas iš dokumento. Čia keičiate tik didžiosios knygos įrašą (pvz. sąskaitą, į kurią užregistruota suma) – pats dokumentas, PVM registrai ir i.SAF nesikeičia. Sumas ir datą taisykite pačiame dokumente.') : null,
+  h('div', {class: 'form-grid'}, field('Data', dt), field('Aprašymas', desc), entry ? null : field('Tipas', kind)),
+  h('table', {class: 'grid'}, h('thead', null, h('tr', null, ['Sąskaita', 'Debetas', 'Kreditas', 'Pastaba', ''].map((t) => h('th', null, t)))), box),
+  sums,
+  h('div', {class: 'actions'}, h('button', {type: 'button', class: 'btn btn-small', onclick: () => addLine()}, '+ Eilutė'), h('button', {class: 'btn btn-primary'}, entry ? 'Išsaugoti pakeitimus' : 'Registruoti'))), {wide: true});
 }
 
 async function isaf(body, state) {
@@ -117,7 +168,7 @@ async function journal(body, state) {
       {label: 'Eilutės', render: (e) => (e.lines || []).map((l) => `${l.account} ${Number(l.debit) ? 'D ' + l.debit : 'K ' + l.credit}`).join('; ')}, {label: 'Atšauktas', render: (e) => (e.reversed_by ? `#${e.reversed_by}` : '')},
       {label: '', render: (e) => (can(state.user, 'approve') && ['manual', 'opening', 'cogs', 'adjustment', 'year_close', 'year_transfer'].includes(e.source_type) && !e.reversed_by ? h('button', {class: 'btn btn-small', onclick: () => reverseDialog(e)}, 'Atšaukti') : '')},
       {label: '', render: (e) => (can(state.user, 'approve') && ['manual', 'opening', 'adjustment'].includes(e.source_type) ? h('button', {class: 'btn btn-small', title: 'Užpildyti naujo įrašo formą šio įrašo eilutėmis', onclick: () => copyEntry(e)}, 'Kopijuoti') : '')}],
-    d.items, {onRow: (e) => entryModal(e.id)}));
+    d.items, {onRow: (e) => entryModal(e.id, {state, onChange: load})}));
   };
   // Reversal: dated on the original entry's date by default (never earlier), with a required reason.
   const reverseDialog = (e) => {
@@ -152,7 +203,7 @@ async function journal(body, state) {
     }}, h('div', {class: 'form-grid'}, field('Data', dt), field('Aprašymas', desc), field('Tipas', kind)),
     h('table', {class: 'grid'}, h('thead', null, h('tr', null, ['Sąskaita', 'Debetas', 'Kreditas', 'Pastaba'].map((t) => h('th', null, t)))), linesBox),
     h('div', {class: 'actions'}, h('button', {type: 'button', class: 'btn btn-small', onclick: addLine}, '+ Eilutė'), h('button', {class: 'btn btn-primary'}, 'Registruoti')),
-    h('p', {class: 'hint'}, 'Debetas turi būti lygus kreditui. Užregistruoti įrašai nekeičiami – klaidos taisomos atvirkštiniu ar koreguojančiu įrašu.'))) : null,
+    h('p', {class: 'hint'}, 'Debetas turi būti lygus kreditui. Užregistruotą įrašą galima pataisyti ar ištrinti: spustelėkite jį sąraše.'))) : null,
     list);
   await load();
 }

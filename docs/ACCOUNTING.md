@@ -45,7 +45,10 @@ All amounts are computed as signed amounts per account and then converted to deb
 | Purchase invoice | Dr line account (net + non-deductible VAT); Dr 2441 (deductible VAT); Cr 443 gross (counterparty) |
 | Sales invoice | Dr 2410 gross (counterparty); Cr revenue accounts (net); Cr 4492 VAT |
 | Credit note | Same accounts with opposite signs. Linked to the original; outstanding = original + credit notes + corrections − allocations |
-| Correction of a posted document | Delta only: the current group (original + earlier corrections) is reversed line by line and the corrected lines are added. Journal entry = new − old per account. The original rows are untouched. |
+| Correction of a posted purchase document (re-read) | Delta only: the current group (original + earlier corrections) is reversed line by line and the corrected lines are added. Journal entry = new − old per account. The original rows are untouched. |
+| Correction or annulment of a sales invoice issued here | On the invoice itself: the invoice keeps its id and number and its journal entry keeps its number; lines, VAT rows, totals and entry lines are replaced by the reviewed content and the cost of sales is booked anew. Annulment leaves the number in the list, marked, with no amounts and no entry (i.SAF type AN). Buyer and dates may be changed; the number and the currency may not. Not allowed once paid, credited, in a locked period or after FR0600 / i.SAF for the month was marked as filed. The previous content is in the audit log (`invoice.edit`, `invoice.annul`). |
+| Deleting an invoice | Sales or purchase: the invoice, its lines, VAT rows and journal entries (and the stock-cost adjustments booked with it) are removed; stock value is reconciled again. A sales invoice whose number was the last one of its series gives the number back; otherwise a gap is reported. A deleted purchase's document returns to the inbox with what was registered. Not allowed with payments allocated, a credit note linked, a locked period or a filed month. The deleted content is in the audit log (`invoice.delete`). |
+| Changing or deleting a journal entry | From *Didžioji knyga* / *Žurnalas*: a manual entry (manual, opening, adjustment, cost of sales) can be changed (date, text, lines) and deleted, with its reversal. An entry made from a document can have its lines re-booked after a confirmation (the document itself does not change) but keeps its date and is deleted only by deleting the document. Audit log: `journal.edit`, `journal.delete`. |
 | Customer payment | Dr bank / Cr 2410 (no revenue, no VAT) |
 | Supplier payment | Dr 443 / Cr bank (no expense, no VAT) |
 | Over-payment | Excess Cr 442 (incoming) or Dr 208 (outgoing) |
@@ -96,7 +99,8 @@ Source totals and computed totals are both kept and displayed. Neither is change
 |---|---|
 | Approved monthly payroll sheet | Dr employee expense account (6304 by default, or 6203 / 6003 per employee) with gross pay plus employer Sodra; Cr 4480 net pay; Cr 4481 GPM; Cr 4482 employee VSD + PSD + extra pension plus employer Sodra. The entry date is the last day of the month. |
 | Cancelling an approval | Reversal entry; the sheet returns to draft. Re-approving posts a new entry. |
-| Paying salaries and taxes | Bank line "Kita (pasirinkta sąskaita)" to 4480 / 4481 / 4482. |
+| Pay-out entered on the sheet (per employee: date, amount) | Dr 4480 / Cr the chosen bank or cash account, dated on the pay-out date. Entered without an account when the payment is booked from the bank statement. |
+| Paying salaries and taxes from the bank statement | Bank line "Kita (pasirinkta sąskaita)" to 4480 / 4481 / 4482. |
 
 See [PAYROLL.md](PAYROLL.md) for the calculation.
 

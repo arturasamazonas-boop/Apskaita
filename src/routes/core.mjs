@@ -3,7 +3,7 @@ import {AppError, tx} from '../db.mjs';
 import {requireCap, createUser, publicUser, hashPassword, ROLES} from '../auth/auth.mjs';
 import {readJson, sameOrigin} from '../http.mjs';
 import {audit} from '../audit.mjs';
-import {postEntry, reverseEntry, validateLines, entryLines} from '../ledger/ledger.mjs';
+import {postEntry, reverseEntry, validateLines, entryLines, editEntry, deleteEntry, MANUAL_KINDS} from '../ledger/ledger.mjs';
 import {money} from '../lib/money.mjs';
 import {normalizeVat, normalizeIban} from '../extraction/ids.mjs';
 import {todayVilnius} from '../invoices/context.mjs';
@@ -288,6 +288,28 @@ export function register(r, {pool, auth, config}) {
       return e;
     });
   });
+  // Change a posted entry in place (date, description, lines). What it was before goes to the audit log.
+  r.put('/api/journal/:id', async ({req, user, params}) => {
+    requireCap(user, 'approve');
+    const b = await readJson(req);
+    if (b.date !== undefined && !isDate(b.date)) throw new AppError(400, 'bad_date', 'Nurodykite datą.');
+    const lines = (b.lines || []).slice(0, 200).map((l) => ({account: s(l.account, 8), debit: l.debit ? money.norm(String(l.debit).replace(',', '.')) : '0', credit: l.credit ? money.norm(String(l.credit).replace(',', '.')) : '0', counterpartyId: l.counterpartyId || null, description: s(l.description, 200)}));
+    if (b.description !== undefined && !s(b.description)) throw new AppError(400, 'description', 'Nurodykite įrašo aprašymą.');
+    return tx(pool, async (db) => {
+      const r2 = await editEntry(db, {entryId: params.id, date: b.date, description: b.description === undefined ? undefined : s(b.description, 300), lines, userId: user.id, confirmLinked: b.confirmLinked === true});
+      await audit(db, {userId: user.id, action: 'journal.edit', entityType: 'journal_entry', entityId: r2.id, details: {linked: r2.linked, before: r2.before, after: r2.after}});
+      return {id: r2.id, linked: r2.linked};
+    });
+  });
+  // Delete an entry made by hand (and its reversal). The deleted content stays in the audit log.
+  r.delete('/api/journal/:id', async ({user, params}) => {
+    requireCap(user, 'approve');
+    return tx(pool, async (db) => {
+      const r2 = await deleteEntry(db, {entryId: params.id});
+      await audit(db, {userId: user.id, action: 'journal.delete', entityType: 'journal_entry', entityId: r2.id, details: {removed: r2.removed}});
+      return {id: r2.id, deleted: r2.removed.length};
+    });
+  });
   r.post('/api/journal/:id/reverse', async ({req, user, params}) => {
     requireCap(user, 'approve');
     const b = await readJson(req);
@@ -407,6 +429,10 @@ export async function sourceLink(db, e) {
   if (e.source_type === 'payroll') {
     const r = (await db.query('SELECT id, period FROM payroll_runs WHERE id=$1', [e.source_id])).rows[0];
     return r ? {type: 'payroll', id: r.id, label: `DU žiniaraštis ${r.period}`, href: `#/atlyginimai/${r.id}`} : null;
+  }
+  if (e.source_type === 'payroll_payment') {
+    const r = (await db.query('SELECT r.id, r.period FROM payroll_payments p JOIN payroll_runs r ON r.id=p.run_id WHERE p.id=$1', [e.source_id])).rows[0];
+    return r ? {type: 'payroll', id: r.id, label: `DU išmokėjimas (žiniaraštis ${r.period})`, href: `#/atlyginimai/${r.id}`} : null;
   }
   if (e.source_type === 'depreciation') {
     const r = (await db.query('SELECT id, period FROM depreciation_runs WHERE id=$1', [e.source_id])).rows[0];

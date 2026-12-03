@@ -71,11 +71,14 @@ function fromHistory(line, ctx, out) {
 
 /** Suggest account/type/VAT treatment for one line. Returns only suggestions; user approval required. */
 export function classifyLine(line, ctx) {
-  const {register, company, rules, products} = ctx;
+  const {register, company, rules} = ctx, products = ctx.products || [];
   const desc = fold(line.description || '');
   const out = {accountCode: '', lineType: register === 'sales' ? 'revenue_goods' : 'expense', vatTreatment: register === 'sales' ? 'output' : 'review', suggestion: {source: 'none', explanation: 'Nerasta taisyklė ar atitikmuo – pasirinkite sąskaitą.'}, vatExplanation: ''};
   const rule = pickRule(rules, line, ctx);
-  const product = line.sku ? products.find((p) => p.sku && p.sku.toUpperCase() === String(line.sku).toUpperCase()) : null;
+  // The card chosen on the review screen; else the card with the line's code; else the card with exactly this name.
+  const product = (line.productId && products.find((p) => String(p.id) === String(line.productId)))
+    || (line.sku ? products.find((p) => p.sku && p.sku.toUpperCase() === String(line.sku).toUpperCase()) : null)
+    || (desc ? products.find((p) => fold(p.name || '') === desc) : null) || null;
   let kwVat = null;
   if (rule) {
     out.accountCode = rule.account_code; out.lineType = rule.line_type;

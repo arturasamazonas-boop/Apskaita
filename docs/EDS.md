@@ -63,7 +63,8 @@ This is the monthly income tax return, version 01 (VMI order VA-121). The page s
 | 8–12 | Non-employment A class and B class payouts (royalties, rent and so on): typed in on the form |
 
 - Amounts have 2 decimals with a comma. The comma is printed on the form between the cells, so the cells hold digits only.
-- Advances are treated as paid together with the sheet. If an advance was paid in another month or the other half of the month, correct fields 5–7 on the form. The page says so.
+- Employees with pay-outs entered on the sheet (*Išmokėta*: date and amount) are declared by those dates: each pay-out carries its share of the line's gross pay and GPM, in proportion to the net amount paid; the pay-out that completes the net takes the rest.
+- For employees without pay-outs, advances are treated as paid together with the sheet. If an advance was paid in another month or the other half of the month, enter the pay-outs on the sheet. The page says so.
 - The FFData file and PDF work the same way as for FR0600. Both forms share `src/reports/eds-forms.mjs` and `public/js/lib/eds-form.mjs`.
 - **Not tested:** uploading the file to the real EDS (it needs a login).
 

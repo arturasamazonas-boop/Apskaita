@@ -78,6 +78,15 @@ test('a sales invoice issued here: corrected with the same number (new PDF), the
   await t.drain();
   const after = (await acc.get(`/api/invoices/${s1.invoiceId}`)).body;
   assert.equal(after.balance.gross, '145.20');
+  // Corrected on the invoice itself: the same invoice and the same journal entry carry the new amounts; no extra document.
+  assert.equal(String(ap.body.invoiceId), String(s1.invoiceId));
+  assert.equal(String(ap.body.journalEntryId), String(s1.journalEntryId));
+  assert.equal(after.gross_total, '145.20'); assert.equal(Number(after.lines[0].unit_price), 120); assert.equal(after.revision, 2);
+  assert.deepEqual(after.related, []);
+  assert.equal((await t.app.pool.query(`SELECT count(*)::int AS n FROM invoices WHERE related_invoice_id=$1 OR doc_type='correction'`, [s1.invoiceId])).rows[0].n, 0);
+  assert.deepEqual(after.entry.filter((l) => Number(l.debit)).map((l) => Number(l.debit)), [145.2]);
+  const log = (await t.app.pool.query(`SELECT details FROM audit_log WHERE action='invoice.edit' AND entity_id=$1`, [String(s1.invoiceId)])).rows[0].details;
+  assert.equal(log.before.gross, '121.00'); assert.equal(Number(log.before.lines[0].unitPrice), 100);
   const {url} = (await acc.get(`/api/invoices/${s1.invoiceId}/pdf-link`)).body;
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'inv-')), 'c.pdf');
   fs.writeFileSync(file, Buffer.from(await (await acc.raw('GET', url, null, {raw: true})).arrayBuffer()));
@@ -90,8 +99,11 @@ test('a sales invoice issued here: corrected with the same number (new PDF), the
   assert.equal(z.balance.gross, '0.00'); assert.equal(z.change.annulled, true);
   const list = (await acc.get('/api/invoices?register=sales&limit=50')).body.items;
   assert.equal(list.find((x) => String(x.id) === String(s1.invoiceId)).annulled, true);
-  const bal = (await t.app.pool.query(`SELECT sum(l.debit - l.credit) AS v FROM journal_lines l JOIN invoices i ON i.journal_entry_id=l.entry_id WHERE i.id=$1 OR i.related_invoice_id=$1`, [s1.invoiceId])).rows[0].v;
-  assert.equal(bal, '0.00');
+  // Annulled on the invoice itself: no amounts, no journal entry, what it said is kept for the card and the PDF.
+  assert.equal(z.gross_total, '0.00'); assert.equal(z.journal_entry_id, null); assert.deepEqual(z.lines, []);
+  assert.equal(z.annul_reason, 'Išrašyta per klaidą'); assert.equal(z.annulled_content.gross, '145.20');
+  assert.equal((await t.app.pool.query('SELECT count(*)::int AS n FROM journal_entries WHERE id=$1', [s1.journalEntryId])).rows[0].n, 0);
+  assert.equal((await t.app.pool.query(`SELECT count(*)::int AS n FROM invoices WHERE related_invoice_id=$1`, [s1.invoiceId])).rows[0].n, 0);
   // Paid invoices can no longer be changed here.
   const s2 = await sale('50');
   await t.app.pool.query(`INSERT INTO cash_order_series(kind, prefix, next_number, padding) VALUES ('receipt','KPO',1,4) ON CONFLICT DO NOTHING`).catch(() => {});
@@ -120,17 +132,20 @@ test('correction: checked again at approval, buyer and dates locked; credit note
   assert.equal((await acc.post('/api/cash/orders', {kind: 'receipt', purpose: 'invoice', invoiceId: a.invoiceId, date: '2026-09-20', amount: '24.20'})).status, 200);
   const ap1 = await acc.post(`/api/proposals/${ed1.id}/approve`, {contentHash: ed1.content_hash});
   assert.equal(ap1.status, 409, JSON.stringify(ap1.body)); assert.match(ap1.body.error, /apmokėta/);
-  // Buyer and dates stay as issued.
+  // The date and the due date can be corrected on the invoice: the invoice and its entry move to the new date.
   const b = await sale('10');
-  const ed2 = await edit(b.invoiceId, (d) => ({...d, issueDate: '2026-10-01'}));
+  const ed2 = await edit(b.invoiceId, (d) => ({...d, issueDate: '2026-09-16', dueDate: '2026-09-30'}));
   const ap2 = await acc.post(`/api/proposals/${ed2.id}/approve`, {contentHash: ed2.content_hash});
-  assert.equal(ap2.status, 422); assert.match(ap2.body.error, /išrašymo datą/);
-  await acc.post(`/api/proposals/${ed2.id}/reject`, {contentHash: ed2.content_hash, reason: 'Netinka'});
+  assert.equal(ap2.status, 200, JSON.stringify(ap2.body));
+  const moved = (await acc.get(`/api/invoices/${b.invoiceId}`)).body;
+  assert.equal(String(moved.issue_date).slice(0, 10), '2026-09-16'); assert.equal(String(moved.due_date).slice(0, 10), '2026-09-30');
+  assert.equal(String((await acc.get(`/api/journal/${moved.journal_entry_id}`)).body.entry_date).slice(0, 10), '2026-09-16');
+  assert.equal(String(moved.journal_entry_id), String(b.journalEntryId));
   // Quantity corrected 10 → 5: at most 5 can be credited.
   const ed3 = await edit(b.invoiceId, (d) => ({...d, lines: d.lines.map((l) => ({...l, quantity: '5'}))}));
   assert.equal((await acc.post(`/api/proposals/${ed3.id}/approve`, {contentHash: ed3.content_hash})).status, 200);
   const inv = (await acc.get(`/api/invoices/${b.invoiceId}`)).body;
-  assert.deepEqual(inv.currentLines.map((l) => [l.line_no, Number(l.quantity)]), [[1, 5]]);
+  assert.deepEqual(inv.lines.map((l) => [l.line_no, Number(l.quantity)]), [[1, 5]]);
   assert.equal((await acc.post(`/api/invoices/${b.invoiceId}/credit-note`, {lines: [{lineNo: 1, quantity: '10'}], reason: 'grąžinimas'})).status, 422);
   // Annulled: no credit note, no e-mail, AN in i.SAF.
   const c = await sale('1');

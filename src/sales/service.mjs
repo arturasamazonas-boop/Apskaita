@@ -97,7 +97,7 @@ export async function createCreditNote(pool, user, invoiceId, b) {
     if (inv.register !== 'sales' || !['vat_invoice', 'invoice'].includes(inv.doc_type)) throw new AppError(422, 'not_sales', 'Kreditinę sąskaitą galima išrašyti tik pardavimo sąskaitai. Tiekėjų kreditines įkelkite į dokumentų dėžutę.');
     // Credited against the invoice as corrected (same number); an annulled invoice has nothing left to credit.
     const {lines: orig, correctionId} = await currentSalesLines(db, inv.id);
-    if (correctionId && !orig.length) throw new AppError(409, 'annulled', 'Sąskaita anuliuota – kredituoti nėra ką.');
+    if (inv.annulled_at || (correctionId && !orig.length)) throw new AppError(409, 'annulled', 'Sąskaita anuliuota – kredituoti nėra ką.');
     const credited = (await db.query(`SELECT l.description, l.sku, sum(l.quantity) AS q, sum(l.discount) AS d FROM invoices c JOIN invoice_lines l ON l.invoice_id=c.id WHERE c.related_invoice_id=$1 AND c.doc_type='credit_note' GROUP BY 1,2`, [inv.id])).rows;
     const lines = [];
     for (const req of b.lines || []) {
@@ -195,11 +195,11 @@ export function renderInvoicePdf(inv, lines, vatRows) {
   });
 }
 
-export async function renderAndStorePdf({pool, storage}, invoiceId, {correctionId = null} = {}) {
+export async function renderAndStorePdf({pool, storage}, invoiceId, {correctionId = null, revision = null} = {}) {
   let inv = (await pool.query('SELECT * FROM invoices WHERE id=$1', [invoiceId])).rows[0];
   if (!inv?.document_id) return {skipped: true};
   const have = (await pool.query(`SELECT 1 FROM stored_files WHERE document_id=$1 AND role='generated'`, [inv.document_id])).rowCount;
-  if (have && !correctionId) return {skipped: 'exists'};
+  if (have && !correctionId && !revision) return {skipped: 'exists'};
   let lines = (await pool.query('SELECT * FROM invoice_lines WHERE invoice_id=$1 ORDER BY line_no', [inv.id])).rows;
   let vat = (await pool.query('SELECT * FROM invoice_vat_rows WHERE invoice_id=$1', [inv.id])).rows;
   let corrected = null;
@@ -220,6 +220,18 @@ export async function renderAndStorePdf({pool, storage}, invoiceId, {correctionI
     } else {
       inv = {...inv, net_total: tot.n, vat_total: tot.v, gross_total: tot.g, approved_by: c.approved_by, due_date: cd.dueDate || null, payment_reference: cd.paymentReference ?? inv.payment_reference, order_reference: cd.orderReference ?? inv.order_reference, proposal_id: c.proposal_id};
     }
+  }
+  if (revision && !correctionId) {
+    // Corrected or annulled on the invoice itself: the rows are already the current content.
+    const day = (v) => String(v instanceof Date ? v.toISOString() : v || '').slice(0, 10) || new Date().toISOString().slice(0, 10);
+    if (inv.annulled_at) {
+      // Annulled: what the invoice said, marked as annulled.
+      const c = inv.annulled_content || {};
+      lines = (c.lines || []).map((l, i) => ({line_no: i + 1, description: l.description, sku: l.sku || '', quantity: l.quantity, unit: l.unit || '', unit_price: l.unitPrice, discount: l.discount || '0', net: l.net, vat: l.vat, gross: l.gross, tax_code: l.taxCode, vat_rate: l.vatRate}));
+      vat = c.vatRows || [];
+      corrected = day(inv.annulled_at);
+      inv = {...inv, net_total: c.net ?? inv.net_total, vat_total: c.vat ?? inv.vat_total, gross_total: c.gross ?? inv.gross_total, annulled: corrected, annulReason: inv.annul_reason || ''};
+    } else if (Number(inv.revision) > 1) corrected = day(inv.edited_at);
   }
   const rel = inv.related_invoice_id ? (await pool.query('SELECT series, number FROM invoices WHERE id=$1', [inv.related_invoice_id])).rows[0] : null;
   const iban = (await pool.query(`SELECT iban FROM bank_accounts WHERE active AND kind='bank' ORDER BY id LIMIT 1`)).rows[0]?.iban || '';

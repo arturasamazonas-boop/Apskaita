@@ -84,9 +84,9 @@ test('a sales draft edited before approval keeps its series and notes; a correct
   const p = (await acc.get(`/api/proposals/${c.proposalId}`)).body;
   const e2 = (await acc.put(`/api/proposals/${p.id}`, {contentHash: p.content_hash, data: {...p.data, dueDate: '2026-10-31', notes: 'Terminas pratęstas'}})).body;
   const r = await approve(e2);
-  assert.equal(r.journalEntryId, null);
+  assert.equal(String(r.journalEntryId), String(s.journalEntryId), 'the same entry, unchanged amounts');
   const card = (await acc.get(`/api/invoices/${s.invoiceId}`)).body;
-  assert.equal(card.corrected.dueDate, '2026-10-31'); assert.equal(card.corrected.gross, '133.10');
+  assert.equal(String(card.due_date).slice(0, 10), '2026-10-31'); assert.equal(card.gross_total, '133.10'); assert.equal(card.corrected, null);
   assert.equal(card.change.annulled, false);
   const text = await pdfText(s.invoiceId);
   assert.match(text, /Terminas pratęstas/); assert.match(text, /Pataisyta/);
@@ -101,7 +101,7 @@ test('a sales draft edited before approval keeps its series and notes; a correct
   const p3 = (await acc.get(`/api/proposals/${c3.proposalId}`)).body;
   await approve((await acc.put(`/api/proposals/${p3.id}`, {contentHash: p3.content_hash, data: {...p3.data, lines: p3.data.lines.map((l) => ({...l, quantity: '2'}))}})).body);
   const card2 = (await acc.get(`/api/invoices/${s.invoiceId}`)).body;
-  assert.deepEqual([card2.currentLines.length, Number(card2.currentLines[0].quantity), card2.corrected.gross], [1, 2, '266.20']);
+  assert.deepEqual([card2.lines.length, Number(card2.lines[0].quantity), card2.gross_total, card2.related.length], [1, 2, '266.20', 0]);
 });
 
 test('a fully credited invoice is not shown as annulled', async () => {

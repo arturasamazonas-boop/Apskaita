@@ -71,6 +71,8 @@ async function runSheet(main, id, state) {
     {label: 'Neto', num: true, render: (l) => money(l.net)},
     {label: 'Avansas', render: (l) => inputs.get(l.employee_id).advance},
     {label: 'Išmokėti', num: true, render: (l) => h('strong', null, money(l.to_pay))},
+    {label: 'Išmokėta', num: true, render: (l) => h('button', {class: 'link', type: 'button', title: 'Išmokėjimai: kada ir kiek išmokėta', 'aria-label': `${fullName(l)} išmokėjimai`, onclick: () => payoutsDialog(run, l, state, () => runSheet(main, id, state))},
+      l.payments?.length ? `${money(l.paid)}${Number(l.remaining) ? ` (liko ${money(l.remaining)})` : ' ✓'}` : '+ įvesti')},
     {label: 'Darbd. Sodra', num: true, render: (l) => money(l.employer_sodra)},
     {label: '', render: (l) => h('span', {class: 'row-actions'}, h('button', {class: 'btn btn-small', type: 'button', onclick: () => payslip(run, [l], state.company?.name)}, 'Algalapis'),
       draft ? h('button', {class: 'btn btn-small', type: 'button', title: 'Pašalinti iš žiniaraščio', onclick: () => guard(async () => { await put(`/api/payroll/runs/${id}`, {remove_employee_id: l.employee_id}); runSheet(main, id, state); })}, '×') : null)},
@@ -103,16 +105,51 @@ async function runSheet(main, id, state) {
       h('tbody', null, run.lines.length ? run.lines.map((l) => h('tr', null, cols.map((c) => h('td', {class: c.num ? 'num' : null, 'data-label': c.label}, c.render(l))))) : h('tr', null, h('td', {colspan: cols.length, class: 'empty'}, 'Žiniaraštyje nėra darbuotojų.'))),
       h('tfoot', null, h('tr', null, h('th', null, 'Iš viso'), h('th'), h('th'), ['bonus', 'vacation_pay', 'sick_pay', 'other_pay'].map((k) => h('th', {class: 'num'}, money(t[k]))),
         ...['gross', 'npd', 'gpm'].map((k) => h('th', {class: 'num'}, money(t[k]))), h('th', {class: 'num'}, money(Number(t.vsd) + Number(t.psd))), h('th', {class: 'num'}, money(t.pension)), h('th', {class: 'num'}, money(t.net)),
-        h('th', {class: 'num'}, money(t.advance)), h('th', {class: 'num'}, money(t.to_pay)), h('th', {class: 'num'}, money(t.employer_sodra)), h('th'))))),
+        h('th', {class: 'num'}, money(t.advance)), h('th', {class: 'num'}, money(t.to_pay)), h('th', {class: 'num'}, money(t.paid)), h('th', {class: 'num'}, money(t.employer_sodra)), h('th'))))),
     h('div', {class: 'cols'},
       section('Mokėtinos sumos', h('dl', {class: 'dl'}, h('dt', null, 'Išmokėti darbuotojams'), h('dd', null, eur(t.to_pay)), h('dt', null, 'GPM į VMI'), h('dd', null, eur(t.gpm)),
         h('dt', null, 'Sodrai (VSD+PSD+kaupimas+darbdavio)'), h('dd', null, eur(t.sodra_total)), h('dt', null, 'Darbo vietos kaina'), h('dd', null, h('strong', null, eur(t.cost)))),
-      h('p', {class: 'hint'}, 'Išmokėjimą registruokite banke kaip „Kita (pasirinkta sąskaita)“ su sąskaita 4480, GPM – 4481, Sodrą – 4482.')),
+      h('dl', {class: 'dl'}, h('dt', null, 'Jau išmokėta (įvesti išmokėjimai)'), h('dd', null, eur(t.paid)), h('dt', null, 'Liko išmokėti'), h('dd', null, eur(t.remaining))),
+      h('p', {class: 'hint'}, 'Stulpelyje „Išmokėta“ kiekvienam darbuotojui įveskite, kada ir kiek išmokėta (avansas, likusi dalis). Išmokėjimas iš karto registruojamas didžiojoje knygoje (D 4480 / K banko ar kasos sąskaita) ir pagal jo datą patenka į GPM313. Jei tą patį mokėjimą jau užregistravote iš banko išrašo, įvesdami pasirinkite „neregistruoti“. GPM (4481) ir Sodros (4482) mokėjimus registruokite banke.')),
       section('Taikyti parametrai', h('dl', {class: 'dl'}, h('dt', null, 'Galioja nuo'), h('dd', null, date(p.effective_from)), h('dt', null, 'MMA'), h('dd', null, eur(p.mma)),
         h('dt', null, 'NPD'), h('dd', null, `${money(p.npd_max)} − ${Number(p.npd_coef)} × (DU − MMA)`), h('dt', null, 'GPM'), h('dd', null, `${Number(p.gpm_rate)} %`),
         h('dt', null, 'Darbuotojo Sodra'), h('dd', null, `VSD ${Number(p.vsd_rate)} % + PSD ${Number(p.psd_rate)} %`), h('dt', null, 'Papildomas kaupimas'), h('dd', null, `${Number(p.pension_extra_rate)} %`),
         h('dt', null, 'Darbdavio Sodra'), h('dd', null, `${Number(p.employer_rate)} % (terminuota – ${Number(p.employer_rate_fixed)} %)`),
         h('dt', null, 'VDU (60 VDU riba)'), h('dd', null, p.vdu ? eur(p.vdu) : 'nenurodytas')))));
+}
+
+/** Pay-outs of one employee on a sheet: the list, and a form to add one. */
+async function payoutsDialog(run, l, state, onDone) {
+  const accounts = await get('/api/payroll/pay-accounts');
+  const mayBook = can(state.user, 'approve'), mayAdd = can(state.user, 'write');
+  let changed = false, m;
+  const draw = (line) => {
+    const left = line.payments.length ? line.remaining : line.net;
+    const dt = input({type: 'date', value: run.payment_date || today(), required: true}), amount = input({inputmode: 'decimal', class: 'w-num', value: Number(left) > 0 ? String(left) : '', required: true, 'aria-label': 'Išmokėta suma'});
+    const acc = select([...(mayBook ? accounts.map((a) => [a.code, `${a.code} ${a.name}`]) : []), ['', 'neregistruoti (jau užregistruota per banką)']], mayBook ? (accounts.find((a) => a.code === '2710') || accounts[0])?.code || '' : '');
+    const note = input({placeholder: 'pvz. avansas'});
+    const body = h('div', null,
+      h('p', null, `Priskaičiuota neto ${money(line.net)} €. Išmokėta ${money(line.paid)} €${line.payments.length ? `, liko ${money(line.remaining)} €` : ''}.`),
+      table([{label: 'Data', render: (x) => date(x.pay_date)}, {label: 'Suma', num: true, render: (x) => money(x.amount)}, {label: 'Iš sąskaitos', render: (x) => x.account_code || 'neregistruota DK'},
+        {label: 'DK įrašas', render: (x) => (x.journal_entry_id ? h('a', {href: `#/ataskaitos/zurnalas/${x.journal_entry_id}`, onclick: () => m.close()}, `#${x.journal_entry_id}`) : '—')}, {label: 'Pastaba', key: 'note'},
+        {label: '', render: (x) => (mayBook ? h('button', {class: 'btn-icon', type: 'button', 'aria-label': `Pašalinti išmokėjimą ${x.pay_date}`, title: 'Pašalinti (kartu pašalinamas ir DK įrašas)', onclick: async () => {
+          const r = await guard(() => del(`/api/payroll/payments/${x.id}`), 'Išmokėjimas pašalintas.');
+          if (r) { changed = true; redraw(r); }
+        }}, '×') : null)}], line.payments, {empty: 'Išmokėjimų dar neįvesta.'}),
+      mayAdd ? h('form', {onsubmit: async (ev) => {
+        ev.preventDefault();
+        const r = await guard(() => post(`/api/payroll/runs/${run.id}/payments`, {employee_id: line.employee_id, date: dt.value, amount: amount.value, account: acc.value, note: note.value}), 'Išmokėjimas įrašytas.');
+        if (r) { changed = true; redraw(r); }
+      }}, h('h3', null, 'Naujas išmokėjimas'), h('div', {class: 'form-grid'}, field('Data', dt), field('Suma, €', amount), field('Išmokėta iš', acc, 'Registruojama D 4480 / K pasirinkta sąskaita'), field('Pastaba', note)),
+      h('div', {class: 'actions'}, h('button', {class: 'btn btn-primary'}, 'Įrašyti išmokėjimą'))) : null,
+      h('p', {class: 'hint'}, 'Pagal išmokėjimo datą suma patenka į to mėnesio GPM313: iki 15 d. – 6 laukelis, po 15 d. – 7 laukelis (bruto ir GPM dalis proporcinga išmokėtai neto sumai).'));
+    return body;
+  };
+  const redraw = (r) => { const line = r.lines.find((x) => String(x.employee_id) === String(l.employee_id)); const box = m.dialog.querySelector('.modal-body'); box.replaceChildren(draw(line)); };
+  m = modal(`Išmokėjimai ${run.period}: ${fullName(l)}`, draw(l), {wide: true});
+  // The sheet behind the dialog is refreshed when the dialog is closed after a change.
+  const obs = new MutationObserver(() => { if (!document.body.contains(m.dialog)) { obs.disconnect(); if (changed) onDone(); } });
+  obs.observe(document.body, {childList: true});
 }
 
 function payslipBody(run, l, company) {
@@ -123,7 +160,9 @@ function payslipBody(run, l, company) {
       Number(l.vacation_pay) ? row('Atostoginiai', l.vacation_pay) : null, Number(l.sick_pay) ? row('Ligos išmoka (darbdavio)', l.sick_pay) : null, Number(l.other_pay) ? row('Kitos išmokos', l.other_pay) : null,
       row('Iš viso priskaičiuota', l.gross, true), h('tr', null, h('th', {colspan: 2}, 'Išskaičiuota')), row(`GPM (taikytas NPD ${money(l.npd)})`, l.gpm), row('VSD', l.vsd), row('PSD', l.psd),
       Number(l.pension) ? row('Papildomas pensijų kaupimas', l.pension) : null, row('Iš viso išskaičiuota', (Number(l.gpm) + Number(l.vsd) + Number(l.psd) + Number(l.pension)).toFixed(2), true),
-      Number(l.advance) ? row('Išmokėtas avansas', l.advance) : null, row('Išmokėti', l.to_pay, true), row('Darbdavio Sodros įmokos (informacija)', l.employer_sodra))));
+      Number(l.advance) ? row('Išmokėtas avansas', l.advance) : null, row('Išmokėti', l.to_pay, true),
+      ...(l.payments?.length ? [h('tr', null, h('th', {colspan: 2}, 'Išmokėta')), ...l.payments.map((x) => row(`${date(x.pay_date)}${x.note ? ` – ${x.note}` : ''}`, x.amount)), row('Liko išmokėti', l.remaining, true)] : []),
+      row('Darbdavio Sodros įmokos (informacija)', l.employer_sodra))));
 }
 
 function payslip(run, lines, company) {
