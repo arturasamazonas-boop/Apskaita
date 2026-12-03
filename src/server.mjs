@@ -4,12 +4,17 @@ import https from 'node:https';
 import fs from 'node:fs';
 import {loadConfig} from './config.mjs';
 import {createEnvironments} from './tenants.mjs';
+import {createAccounts} from './accounts/accounts.mjs';
 import {startScheduler} from './scheduler.mjs';
 import {bootstrapAdmin} from './bootstrap.mjs';
 
 const config = loadConfig();
 // The main app at "/" plus the test environments (TENANTS, e.g. /ieva and /sonata), each with its own database.
-const envs = await createEnvironments(config, {onApp: async (a) => { await bootstrapAdmin(a.pool); }});
+// With ACCOUNTS=true people sign in by a code sent to their e-mail and open their companies under /c/<slug>/; the
+// environments that existed before are companies too (ACCOUNT_ENVIRONMENTS says whose). See docs/ACCOUNTS.md.
+const envs = config.accounts
+  ? await createAccounts(config).then((a) => ({handle: a.handle, tenants: [], all: () => [], close: () => a.close(), accounts: a}))
+  : await createEnvironments(config, {onApp: async (a) => { await bootstrapAdmin(a.pool); }});
 const server = config.tlsCert && config.tlsKey
   ? https.createServer({cert: fs.readFileSync(config.tlsCert), key: fs.readFileSync(config.tlsKey)}, envs.handle)
   : http.createServer(envs.handle);

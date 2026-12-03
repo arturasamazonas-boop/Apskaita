@@ -1,6 +1,6 @@
 // Nustatymai: company, VAT codes, chart of accounts, posting mappings, series, rules, users, period lock, retention, audit, jobs.
 import {rekvizitaiButton, vatCheckButton} from '../lib/company-fill.mjs';
-import {h, clear, get, post, put, pageHeader, section, table, money, date, dateTime, guard, select, input, field, can, modal, LINE_TYPE, VAT_T, pager} from '../core.mjs';
+import {h, clear, get, post, put, pageHeader, section, table, money, date, dateTime, guard, select, input, field, can, modal, LINE_TYPE, VAT_T, pager, ACCOUNTS} from '../core.mjs';
 
 const TABS = [['imone', 'Įmonė'], ['pvm', 'PVM kodai'], ['kontavimas', 'Kontavimo susiejimai'], ['serijos', 'Dokumentų serijos'], ['taisykles', 'Klasifikavimo taisyklės'],
   ['laikotarpiai', 'Laikotarpių užrakinimas'], ['naudotojai', 'Naudotojai'], ['auditas', 'Audito žurnalas'], ['uzduotys', 'Foninės užduotys']];
@@ -96,6 +96,12 @@ async function lock(body, state) {
 async function users(body, state) {
   if (!can(state.user, 'users')) return clear(body, h('p', null, 'Tik administratorius.'));
   const rows = await get('/api/users');
+  if (ACCOUNTS) {
+    // With accounts the members of the company and their rights are kept in the portal; here only who has worked in it.
+    return clear(body, h('h2', null, 'Naudotojai'),
+      h('p', {class: 'banner'}, 'Žmonės į įmonę kviečiami ir jų teisės keičiamos įmonių sąraše: ', h('a', {href: '/#imones'}, 'Visos įmonės → Nariai'), '. Prisijungiama el. paštu atsiunčiamu kodu, slaptažodžių nėra.'),
+      table([{label: 'El. paštas', key: 'email'}, {label: 'Vardas', key: 'name'}, {label: 'Teisės', render: (u) => ({admin: 'Administratorius', accountant: 'Buhalteris', readonly: 'Tik skaitymas'}[u.role])}], rows.filter((u) => u.email !== 'testas@apskaita.local')));
+  }
   const f = {email: input({type: 'email'}), name: input(), role: select([['accountant', 'Buhalteris'], ['readonly', 'Tik skaitymas'], ['admin', 'Administratorius']], 'accountant'), password: input({type: 'password', autocomplete: 'new-password'})};
   const ROLE = {admin: 'Administratorius', accountant: 'Buhalteris', readonly: 'Tik skaitymas'};
   clear(body, h('h2', null, 'Naudotojai'), table([{label: 'El. paštas', key: 'email'}, {label: 'Vardas', key: 'name'}, {label: 'Vaidmuo', render: (u) => (u.id === state.user.id ? ROLE[u.role] : select(Object.entries(ROLE), u.role, {'aria-label': 'Vaidmuo', onchange: (e) => guard(() => put(`/api/users/${u.id}`, {role: e.target.value}), 'Pakeista.')}))},

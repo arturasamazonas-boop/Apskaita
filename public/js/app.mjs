@@ -1,5 +1,5 @@
 // App shell: login, navigation, hash router, onboarding wizard.
-import {h, clear, get, post, put, setCsrf, toast, showError, guard, field, input, select, pageHeader, section, can, debounce, ENV_LABEL} from './core.mjs';
+import {h, clear, get, post, put, api, setCsrf, toast, showError, guard, field, input, select, pageHeader, section, can, debounce, ENV_LABEL, BASE, ACCOUNTS} from './core.mjs';
 import {rekvizitaiButton} from './lib/company-fill.mjs';
 
 export const state = {user: null, company: null};
@@ -173,7 +173,8 @@ function shell() {
     TOOLBAR.filter((t) => !t[2] || can(state.user, t[2])).map(([label, path]) => h('a', {class: 'tool', href: `#/${path}`}, label)));
   clear(root,
     h('a', {class: 'skip', href: '#main', onclick: (e) => { e.preventDefault(); main.focus(); }}, 'Pereiti prie turinio'),
-    h('header', {class: 'topbar'}, toggle, h('a', {class: 'brand', href: '#/apzvalga'}, 'Apskaita', ENV_LABEL ? h('span', {class: 'env-badge', title: 'Atskira testinė aplinka su savo duomenimis'}, `Testinė aplinka: ${ENV_LABEL}`) : null, state.company?.name ? h('span', {class: 'brand-company'}, state.company.name) : null),
+    h('header', {class: 'topbar'}, toggle, h('a', {class: 'brand', href: '#/apzvalga'}, 'Apskaita', ENV_LABEL ? h('span', {class: 'env-badge', title: 'Atskira testinė aplinka su savo duomenimis'}, `Testinė aplinka: ${ENV_LABEL}`) : null, !ACCOUNTS && state.company?.name ? h('span', {class: 'brand-company'}, state.company.name) : null),
+      ACCOUNTS ? companySwitch() : null,
       searchBox(),
       h('div', {class: 'userbox'}, h('span', null, `${state.user.name || state.user.email} · ${{admin: 'Administratorius', accountant: 'Buhalteris', readonly: 'Tik skaitymas'}[state.user.role]}`),
         h('button', {class: 'btn btn-small', onclick: logout}, 'Atsijungti'))),
@@ -184,7 +185,50 @@ document.addEventListener('click', (e) => { if (menubar && !menubar.contains(e.t
 window.addEventListener('resize', () => closeMenus());
 window.addEventListener('scroll', () => closeMenus(), {passive: true});
 
-async function logout() { await post('/api/logout').catch(() => {}); location.hash = ''; location.reload(); }
+async function logout() {
+  if (ACCOUNTS) { await api('POST', '/api/account/logout', {}, {root: true}).catch(() => {}); try { localStorage.removeItem('apskaita:last-company'); } catch { /* ignore */ } location.href = '/'; return; }
+  await post('/api/logout').catch(() => {}); location.hash = ''; location.reload();
+}
+
+/** With accounts: back to the portal to sign in (and then here again), or to the list when this company is not the user's. */
+function toPortal(signIn) { location.href = signIn ? `/?next=${encodeURIComponent(`${BASE}/${location.hash}`)}` : '/#imones'; }
+
+/**
+ * The company's name in the top bar opens the list of the user's companies: one click (or typing a few letters and
+ * Enter) moves to another company, on the same section of the program.
+ */
+function companySwitch() {
+  const wrap = h('div', {class: 'co-switch'});
+  const btn = h('button', {type: 'button', 'aria-haspopup': 'true', 'aria-expanded': 'false', title: 'Pereiti į kitą įmonę (Alt+I)'}, `${state.company?.name || 'Įmonė'} ▾`);
+  let menu = null;
+  const close = () => { menu?.remove(); menu = null; btn.setAttribute('aria-expanded', 'false'); };
+  const openMenu = async () => {
+    if (menu) return close();
+    const list = (await api('GET', '/api/account/me', undefined, {root: true})).companies;
+    const section = (location.hash.split('?')[0].split('/')[1] || '');   // the same section in the other company
+    const here = list.find((c) => c.url === `${BASE}/`);
+    const filter = input({type: 'search', placeholder: 'Ieškoti įmonės…', 'aria-label': 'Ieškoti įmonės'});
+    const items = h('div');
+    const draw = () => {
+      const q = filter.value.trim().toLowerCase();
+      const shown = list.filter((c) => c !== here && (!q || c.name.toLowerCase().includes(q)));
+      clear(items, shown.map((c) => h('a', {href: `${c.url}${section ? `#/${section}` : ''}`, onclick: () => { try { localStorage.setItem('apskaita:last-company', c.slug); } catch { /* ignore */ } }}, c.name)),
+        !shown.length ? h('span', {class: 'hint'}, q ? 'Nerasta.' : 'Kitų įmonių dar neturite.') : null);
+    };
+    filter.addEventListener('input', draw);
+    filter.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); items.querySelector('a')?.click(); } if (e.key === 'Escape') close(); });
+    menu = h('div', {class: 'co-menu', role: 'menu'}, here ? h('span', {class: 'co-current'}, `✓ ${here.name}`) : null, list.length > 6 ? filter : null, items, h('hr'),
+      h('a', {href: '/#imones'}, 'Visos įmonės ir nariai'), h('a', {href: '/#nauja'}, '+ Nauja įmonė'));
+    draw();
+    wrap.append(menu); btn.setAttribute('aria-expanded', 'true');
+    (list.length > 6 ? filter : menu.querySelector('a'))?.focus();
+  };
+  btn.onclick = () => guard(openMenu);
+  document.addEventListener('click', (e) => { if (menu && !wrap.contains(e.target)) close(); });
+  document.addEventListener('keydown', (e) => { if (e.altKey && (e.key === 'i' || e.key === 'I' || e.key === 'į')) { e.preventDefault(); guard(openMenu); } else if (e.key === 'Escape' && menu) close(); });
+  wrap.append(btn);
+  return wrap;
+}
 
 function loginView(message) {
   const email = input({type: 'email', autocomplete: 'username', required: true});
@@ -291,10 +335,12 @@ async function boot() {
     const me = await get('/api/me');
     booting = false; // from here on a 401 (expired session) is handled by the 'unauthenticated' listener
     state.user = me.user; state.company = me.company; setCsrf(me.csrf);
+    if (ACCOUNTS) { try { localStorage.setItem('apskaita:last-company', BASE.split('/').pop()); } catch { /* ignore */ } }
     shell();
     window.onhashchange = route;
     await route();
   } catch (e) {
+    if (ACCOUNTS) return toPortal(e.status === 401);
     if (e.status !== 401) return loginView(e.message);
     if (await openLogin()) { booting = false; return boot(); }
     loginView();
@@ -313,6 +359,7 @@ async function openLogin() {
 }
 window.addEventListener('unauthenticated', async () => {
   if (booting) return;
+  if (ACCOUNTS) return toPortal(true);
   state.user = null;
   if (await openLogin()) return boot();
   loginView('Sesija baigėsi – prisijunkite iš naujo.');

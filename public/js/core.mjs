@@ -29,19 +29,21 @@ export const clear = (el, ...children) => { el.replaceChildren(); append(el, chi
 // Test environments live under a path prefix (e.g. /ieva); the server writes it into <meta name="app-base">.
 export const BASE = document.querySelector('meta[name="app-base"]')?.content || '';
 export const ENV_LABEL = document.querySelector('meta[name="app-env"]')?.content || '';
+// Accounts (sign-in by e-mail code, several companies): this page is one company, the portal is at "/".
+export const ACCOUNTS = document.querySelector('meta[name="app-accounts"]')?.content === '1';
 /** Server path ("/api/…") → URL in this environment ("/ieva/api/…"). */
 export const apiUrl = (u) => (typeof u === 'string' && u.startsWith('/') && !u.startsWith('//') ? BASE + u : u);
 let csrf = '';
 export const setCsrf = (v) => { csrf = v; };
 export class ApiError extends Error { constructor(status, body) { super(body?.error || `Klaida ${status}`); this.status = status; this.body = body; } }
 
-export async function api(method, url, body, {raw = false} = {}) {
+export async function api(method, url, body, {raw = false, root = false} = {}) {
   const opts = {method, credentials: 'same-origin', headers: {}};
   if (method !== 'GET') opts.headers['x-csrf-token'] = csrf;
   if (body instanceof FormData) opts.body = body;
   else if (body !== undefined) { opts.headers['content-type'] = 'application/json'; opts.body = JSON.stringify(body); }
-  const res = await fetch(apiUrl(url), opts);
-  if (res.status === 401 && !url.endsWith('/api/login')) { window.dispatchEvent(new CustomEvent('unauthenticated')); throw new ApiError(401, {error: 'Prisijunkite iš naujo.'}); }
+  const res = await fetch(root ? url : apiUrl(url), opts); // root: the portal's API, outside this company's address
+  if (res.status === 401 && !url.endsWith('/api/login') && !(root || url.startsWith('/api/account/'))) { window.dispatchEvent(new CustomEvent('unauthenticated')); throw new ApiError(401, {error: 'Prisijunkite iš naujo.'}); }
   if (raw) return res;
   const text = await res.text();
   let data; try { data = text ? JSON.parse(text) : {}; } catch { data = {error: text}; }

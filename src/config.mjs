@@ -21,6 +21,15 @@ export function loadConfig(env = process.env) {
     sessionHours: Number(env.SESSION_HOURS || 12),
     // Test deployments only: anyone opening the site is signed in as the built-in admin, no password.
     openAccess: env.OPEN_ACCESS === 'true',
+    // Accounts above the companies (ACCOUNTS=true): sign-in by a 6-digit code sent by e-mail, a person may create and
+    // open several companies, each with its own database. See docs/ACCOUNTS.md.
+    accounts: env.ACCOUNTS === 'true',
+    accountsDatabaseUrl: env.ACCOUNTS_DATABASE_URL || '',
+    accountSessionDays: Math.min(Math.max(Number(env.ACCOUNT_SESSION_DAYS || 90), 1), 365),
+    accountMaxCompanies: Math.max(Number(env.ACCOUNT_MAX_COMPANIES || 20), 1),             // created by one person
+    accountMaxCompaniesTotal: Math.max(Number(env.ACCOUNT_MAX_COMPANIES_TOTAL || 30), 1),   // in this installation
+    // Environments that existed before accounts and who gets them: "main=jonas@x.lt|ona@y.lt,ieva=ieva@z.lt".
+    accountEnvironments: String(env.ACCOUNT_ENVIRONMENTS || '').split(',').map((x) => x.trim()).filter(Boolean).map((x) => { const [name, emails = ''] = x.split('='); return {name: name.trim().toLowerCase(), emails: emails.split('|').map((e) => e.trim().toLowerCase()).filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e))}; }).filter((x) => /^[a-z][a-z0-9-]{1,30}$/.test(x.name) && x.emails.length),
     jobStaleMinutes: Math.max(5, Number(env.JOB_STALE_MINUTES || 15)),
     jobConcurrency: Math.max(1, Number(env.JOB_CONCURRENCY || 2)),
     runWorkerInProcess: env.WORKER_IN_PROCESS !== 'false',
