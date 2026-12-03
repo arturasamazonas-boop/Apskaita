@@ -8,8 +8,8 @@
 - **Kodas** galioja 10 minučių ir tinka vieną kartą. Po 5 neteisingų bandymų jis nebegalioja. Naują kodą galima gauti po 60 s; vienam adresui – iki 6 kodų per valandą, iš vieno tinklo adreso – iki 30. Duomenų bazėje saugoma tik kodo maiša.
 - **Liekama prisijungus.** Sesija galioja 90 dienų (`ACCOUNT_SESSION_DAYS`) ir prasitęsia, kol ja naudojamasi. „Atsijungti“ ją nutraukia.
 - **Įmonės.** Prisijungęs žmogus gali susikurti kelias įmones. Kiekviena įmonė turi atskirą duomenų bazę ir adresą `/c/<pavadinimas>/`. Įmonės programa paleidžiama ją atidarius ir sustabdoma po 20 min. be naudojimo (jei nėra laukiančių užduočių).
-- **Numatytoji įmonė.** Prisijungus iš karto atsidaro numatytoji įmonė. Kol žmogus nepasirinko kitos, tai pagrindinė (`main`) įmonė, jei jis jos narys, kitu atveju – pirmoji jo įmonė. Keičiama įmonių sąraše mygtuku „Padaryti numatytąja“.
-- **Perėjimas tarp įmonių.** Programos viršuje – išskleidžiamas sąrašas su įmonių pavadinimais: pasirinkus atsidaro ta įmonė, tas pats skyrius. Sąrašo apačioje „Tvarkyti įmones…“ – nauja įmonė, nariai, numatytoji.
+- **Numatytoji įmonė.** Prisijungus iš karto atsidaro numatytoji įmonė. Kol žmogus nepasirinko kitos, tai pagrindinė (`main`) įmonė, jei jis jos narys, kitu atveju – pirmoji jo įmonė. Keičiama įmonių sąraše paspaudus ☆ prie įmonės.
+- **Perėjimas tarp įmonių.** Programos viršuje – išskleidžiamas sąrašas su įmonių pavadinimais: pasirinkus atsidaro ta įmonė, tas pats skyrius. Sąrašo apačioje „Tvarkyti įmones…“ atidaro įmonių sąrašą: nauja įmonė, numatytoji, o prie kiekvienos įmonės „Nariai ir nustatymai“ (pavadinimas, nariai, archyvavimas).
 - **Nariai.** Įmonės administratorius kviečia žmones el. paštu ir parenka teises: administratorius, buhalteris arba tik peržiūra. Jei žmogus jau turi paskyrą, įmonę mato iš karto; jei ne – ji atsiranda pirmą kartą prisijungus tuo adresu. Įmonėje turi likti bent vienas administratorius.
 - **Ribos.** Vienas žmogus gali sukurti iki 20 įmonių (`ACCOUNT_MAX_COMPANIES`), iš viso – iki 30 (`ACCOUNT_MAX_COMPANIES_TOTAL`). Nemokamame Neon plane (0,5 GB) tuščia įmonė užima apie 10–15 MB.
 

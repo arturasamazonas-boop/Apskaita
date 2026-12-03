@@ -65,6 +65,7 @@ try {
     await page.getByRole('heading', {name: 'Apžvalga'}).waitFor();
     await page.getByLabel('Įmonė', {exact: true}).selectOption({label: 'Tvarkyti įmones…'});
     await page.waitForURL(/\/#imones$/);
+    await page.getByRole('button', {name: '+ Nauja įmonė'}).click();
     await page.getByLabel('Naujos įmonės pavadinimas').fill('MB Antroji');
     await page.getByRole('button', {name: 'Sukurti ir atidaryti'}).click();
     await page.waitForURL(/\/c\/antroji\//);
@@ -100,14 +101,14 @@ try {
     await page.getByRole('heading', {name: 'Jūsų įmonės'}).waitFor();
     assert.equal(await page.locator('.company-card').count(), 2);
     await page.locator('.company-card', {hasText: 'UAB Pirmoji'}).getByText('Numatytoji', {exact: true}).waitFor();
+    await page.screenshot({path: path.join(shots, '43-imoniu-sarasas.png')});
     await page.locator('.company-card', {hasText: 'MB Antroji'}).getByRole('button', {name: 'Padaryti numatytąja'}).click();
     await page.locator('.company-card', {hasText: 'MB Antroji'}).getByText('Numatytoji', {exact: true}).waitFor();
     await page.goto(base + '/');
     await page.waitForURL(/\/c\/antroji\//);
     await page.goto(base + '/#imones');
     await page.getByRole('heading', {name: 'Jūsų įmonės'}).waitFor();
-    await page.screenshot({path: path.join(shots, '43-imoniu-sarasas.png')});
-    await page.locator('.company-card', {hasText: 'UAB Pirmoji'}).getByRole('button', {name: 'Nariai'}).click();
+    await page.locator('.company-card', {hasText: 'UAB Pirmoji'}).getByRole('button', {name: 'Nariai ir nustatymai'}).click();
     const dlg = page.getByRole('dialog');
     await dlg.getByText('tai jūs').waitFor();
     await dlg.getByLabel('El. paštas').fill('buhaltere@test.lt');
@@ -131,7 +132,7 @@ try {
     await other.getByRole('heading', {name: 'Jūsų įmonės'}).waitFor();
     assert.equal(await other.locator('.company-card').count(), 1);
     await other.locator('.company-card').getByText('Buhalteris').waitFor();
-    assert.equal(await other.locator('.company-card').getByRole('button', {name: 'Nariai'}).count(), 0);
+    assert.equal(await other.locator('.company-card').getByRole('button', {name: 'Nariai ir nustatymai'}).count(), 0);
     await other.goto(`${base}/c/antroji/`);
     await other.waitForURL(/\/#imones$/);   // not her company: back to her list
   });
