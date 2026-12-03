@@ -54,8 +54,9 @@ At MMA (1153 €) the net pay is 846.96 €. Both examples are covered by `test/
 1. **Create:** *Atlyginimai → Naujas žiniaraštis* for a month (one sheet per month). Active employees working that month are added.
 2. **Edit:** enter worked days or hours, bonuses, vacation and sick pay, other pay and advances, then *Perskaičiuoti ir išsaugoti*. The server recalculates every line.
 3. **Approve:** *Patvirtinti ir kontuoti* (needs the `approve` capability) posts one journal entry (see ACCOUNTING.md). Approving twice posts once. An approved sheet is read-only.
-4. **Cancel:** *Atšaukti patvirtinimą* needs a reason. It posts a reversal, and the sheet returns to draft. Locked periods block both approving and cancelling.
-5. **Payslips:** *Algalapis* (one employee) or *Visi algalapiai* opens a printable view.
+4. **Pay-outs:** in the *Išmokėta* column, enter for each employee when and how much was paid (an advance, the rest). A pay-out is booked at once (D 4480 / K the chosen bank or cash account) on its date, or entered without an account when the payment is already booked from the bank statement. Pay-outs cannot exceed the net pay; a removed pay-out takes its entry with it. GPM313 follows the pay-out dates ([EDS.md](EDS.md)).
+5. **Cancel:** *Atšaukti patvirtinimą* needs a reason. It posts a reversal, and the sheet returns to draft. Locked periods block both approving and cancelling.
+6. **Payslips:** *Algalapis* (one employee) or *Visi algalapiai* opens a printable view.
 
 ## Not included
 

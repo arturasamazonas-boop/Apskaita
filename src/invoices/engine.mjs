@@ -84,6 +84,24 @@ export function proposalFromExtraction(ex, ctx) {
     if (!unitPrice && net && quantity) unitPrice = fromUnits(divRound(toUnits(net, 4) * 10000n, toUnits(quantity, 4)), 4);
     return {lineId: `x${i + 1}`, description: fv(l.description), sku: fv(l.sku), quantity, unit: fv(l.unit), unitPrice, discount, sourceNet: net, vatRate, taxCode: '', accountCode: '', lineType: '', vatTreatment: '', productId: null, suggestion: null, sourceRef: l.rowSource || null};
   });
+  // A discount printed once for the whole document ("Nuolaida 51,48" above "Apmokestinama suma"): spread over the
+  // lines in proportion to their amounts, so that each line (and each stock item's cost) carries its share and the
+  // lines add up to the document's own net total. Only when the document's arithmetic confirms it.
+  const extractionNotes = [...(ex.notes || [])];
+  const docDiscount = fv(ex.totals.discount);
+  if (docDiscount && isAmount(docDiscount) && isAmount(fv(ex.totals.net)) && lines.length && lines.every((l) => isAmount(l.sourceNet) && l.discount === '0')) {
+    const sum = money.sum(lines.map((l) => l.sourceNet));
+    if (money.eq(money.sub(sum, docDiscount), fv(ex.totals.net))) {
+      const shares = money.allocate(docDiscount, lines.map((l) => l.sourceNet));
+      lines.forEach((l, i) => {
+        if (money.isZero(shares[i])) return;
+        l.discount = shares[i];
+        l.sourceNet = money.sub(l.sourceNet, shares[i]);
+        provenance[`lines.${i}.discount`] = {status: 'ok', source: ex.totals.discount.source || null, extractedValue: null, derived: `Dokumento nuolaidos ${docDiscount} dalis, paskirstyta proporcingai eilučių sumoms.`};
+      });
+      extractionNotes.push(`Dokumente nurodyta bendra nuolaida ${docDiscount} – ji paskirstyta eilutėms proporcingai jų sumoms (eilučių suma ${sum} − ${docDiscount} = ${fv(ex.totals.net)}).`);
+    } else if (!money.eq(sum, fv(ex.totals.net))) extractionNotes.push(`Dokumente nurodyta nuolaida ${docDiscount}, bet eilučių suma ${sum} be jos nesutampa su suma be PVM ${fv(ex.totals.net)} – patikrinkite eilutes.`);
+  }
   const data = {
     docType, register, registerReason,
     series: fv(ex.series), number: fv(ex.number), issueDate, dueDate: fv(ex.dueDate), vatPointDate: '', currency,
@@ -95,7 +113,7 @@ export function proposalFromExtraction(ex, ctx) {
     confirmations: {},
     provenance,
     splitHint: ex.splitHint || null,
-    extractionNotes: ex.notes || [],
+    extractionNotes,
   };
   // Credit notes often print positive amounts ("Kredituojama suma 100,00"): booked as negative, with a note.
   const neg = (v) => (v === '' || v === null || v === undefined || !/^-?\d+(\.\d+)?$/.test(String(v)) ? v : String(v).startsWith('-') ? String(v).slice(1) : `-${v}`);
@@ -355,6 +373,10 @@ export function computeProposal(data, ctx) {
       const pos = money.sign(amt) > 0;
       entries.push({account, accountName: accounts.get(account)?.name || '', debit: pos ? money.norm(amt) : '0.00', credit: pos ? '0.00' : money.abs(amt), counterparty: cp ? data.counterparty?.name : ''});
     }
+    // Goods without a product card never reach the stock list, so nothing is known about their cost when they are sold.
+    const noCard = (type) => data.lines.map((l, i) => (l.lineType === type && !l.productId && !l.newProduct ? i + 1 : 0)).filter(Boolean);
+    if (data.register === 'purchase' && noCard('inventory').length) warn('lines', 'no_product_card', `Prekės į atsargas be prekės kortelės (eil. ${noCard('inventory').join(', ')}): likutis nebus skaičiuojamas, o pardavus – savikaina nebus užregistruota. Eilutėje pasirinkite prekę arba „nauja kortelė“.`);
+    if (data.register === 'sales' && ctx.company?.auto_cogs !== false && noCard('revenue_goods').length) warn('lines', 'no_product_card', `Prekių pardavimas be prekės kortelės (eil. ${noCard('revenue_goods').join(', ')}): savikaina (D 6000 / K atsargos) nebus užregistruota. Eilutėje pasirinkite prekę arba pakeiskite tipą į paslaugas.`);
     if (data.register === 'sales' && ctx.company?.auto_cogs !== false && data.lines.some((l) => l.productId && l.lineType === 'revenue_goods')) {
       issues.push({level: 'info', field: 'entries', code: 'cogs_with_sale', message: 'Patvirtinus kartu bus užregistruota parduotų prekių savikaina (D 6000 / K atsargų sąskaita, kurioje apskaitomos prekės) pagal slankiąją vidutinę savikainą sąskaitos dieną.'});
     }

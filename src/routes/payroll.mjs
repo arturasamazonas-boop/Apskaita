@@ -8,7 +8,7 @@ import {requireCap, can} from '../auth/auth.mjs';
 import {readJson} from '../http.mjs';
 import {audit} from '../audit.mjs';
 import {money} from '../lib/money.mjs';
-import {postEntry, reverseEntry, roleAccounts} from '../ledger/ledger.mjs';
+import {postEntry, reverseEntry, roleAccounts, allowChange} from '../ledger/ledger.mjs';
 import {calcLine, workingDays, workingDates} from '../payroll/calc.mjs';
 import {normalizeIban} from '../extraction/ids.mjs';
 
@@ -70,7 +70,17 @@ async function loadRun(db, id, lock = false) {
   const pStart = `${run.period}-01`, pEnd = periodEnd(run.period);
   run.warnings = run.lines.filter((l) => (l.employment_end && String(l.employment_end).slice(0, 10) < pStart) || String(l.employment_start).slice(0, 10) > pEnd)
     .map((l) => `${l.first_name} ${l.last_name}: pagal kortelę ${String(l.employment_start).slice(0, 10) > pEnd ? `pradeda dirbti ${String(l.employment_start).slice(0, 10)}` : `nebedirba nuo ${String(l.employment_end).slice(0, 10)}`} – patikrinkite, ar jis turi būti šiame žiniaraštyje.`);
+  // Pay-outs entered for each employee: when and how much was really paid.
+  const pays = (await db.query(`SELECT p.id, p.line_id, to_char(p.pay_date, 'YYYY-MM-DD') AS pay_date, p.amount, p.account_code, p.journal_entry_id, p.note FROM payroll_payments p WHERE p.run_id=$1 ORDER BY p.pay_date, p.id`, [id])).rows;
+  for (const l of run.lines) {
+    l.payments = pays.filter((p) => String(p.line_id) === String(l.id));
+    l.paid = money.sum(l.payments.map((p) => p.amount));
+    l.remaining = l.payments.length ? money.sub(l.net, l.paid) : l.to_pay;
+    if (l.payments.length && money.cmp(l.paid, l.net) > 0) run.warnings.push(`${l.first_name} ${l.last_name}: išmokėta ${l.paid} € – daugiau nei priskaičiuota neto ${l.net} €. Patikrinkite išmokėjimus arba žiniaraštį.`);
+  }
   run.totals = Object.fromEntries(AMOUNTS.map((k) => [k, money.sum(run.lines.map((l) => l[k]))]));
+  run.totals.paid = money.sum(run.lines.map((l) => l.paid));
+  run.totals.remaining = money.sum(run.lines.map((l) => l.remaining));
   run.totals.sodra_total = money.sum([run.totals.vsd, run.totals.psd, run.totals.pension, run.totals.employer_sodra]);
   run.totals.cost = money.add(run.totals.gross, run.totals.employer_sodra);
   return run;
@@ -229,7 +239,10 @@ export function register(r, {pool}) {
         const line = (await db.query('INSERT INTO payroll_lines(run_id, employee_id) VALUES ($1,$2) RETURNING *', [run.id, b.add_employee_id])).rows[0];
         run.lines.push({...line, worked_days: String(run.norm_days)});
       }
-      if (b.remove_employee_id) await db.query('DELETE FROM payroll_lines WHERE run_id=$1 AND employee_id=$2', [run.id, b.remove_employee_id]);
+      if (b.remove_employee_id) {
+        if ((await db.query('SELECT 1 FROM payroll_payments p JOIN payroll_lines l ON l.id=p.line_id WHERE l.run_id=$1 AND l.employee_id=$2 LIMIT 1', [run.id, b.remove_employee_id])).rowCount) throw new AppError(409, 'paid', 'Darbuotojui įvesti išmokėjimai – pirmiausia juos pašalinkite.');
+        await db.query('DELETE FROM payroll_lines WHERE run_id=$1 AND employee_id=$2', [run.id, b.remove_employee_id]);
+      }
       for (const l of run.lines) {
         if (String(l.employee_id) === String(b.remove_employee_id)) continue;
         const e = (await db.query('SELECT * FROM employees WHERE id=$1', [l.employee_id])).rows[0];
@@ -307,9 +320,70 @@ export function register(r, {pool}) {
     return tx(pool, async (db) => {
       const run = await loadRun(db, params.id, true);
       if (run.status !== 'draft' || run.approval_no > 0) throw new AppError(409, 'approved', 'Bent kartą patvirtinto žiniaraščio ištrinti negalima.');
+      if (run.lines.some((l) => l.payments.length)) throw new AppError(409, 'paid', 'Žiniaraštyje įvesti išmokėjimai – pirmiausia juos pašalinkite.');
       await db.query('DELETE FROM payroll_runs WHERE id=$1', [run.id]);
       await audit(db, {userId: user.id, action: 'payroll.delete', entityType: 'payroll_run', entityId: run.id, details: {period: run.period}});
       return {ok: true};
+    });
+  });
+
+  // ---------------------------------------------------------------- pay-outs per employee
+  // Money accounts a pay-out can be booked from (bank accounts, cash).
+  r.get('/api/payroll/pay-accounts', async ({user}) => {
+    requireCap(user, 'read');
+    return (await pool.query(`SELECT code, name FROM accounts WHERE subtype='cash' AND postable AND active ORDER BY code`)).rows;
+  });
+  // A pay-out: date and amount; with a money account it is booked at once (D payable pay / K the account).
+  r.post('/api/payroll/runs/:id/payments', async ({req, user, params}) => {
+    const b = await readJson(req);
+    const account = s(b.account, 8);
+    requireCap(user, account ? 'approve' : 'write');
+    if (!isDate(b.date)) throw new AppError(400, 'date', 'Nurodykite išmokėjimo datą.');
+    const amount = num(b.amount);
+    if (!amount || !/^\d+(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0) throw new AppError(400, 'amount', 'Nurodykite išmokėtą sumą (teigiamą, iki 2 skaitmenų po kablelio).');
+    return tx(pool, async (db) => {
+      const run = await loadRun(db, params.id, true);
+      const l = run.lines.find((x) => String(x.employee_id) === String(b.employee_id));
+      if (!l) throw new AppError(404, 'not_found', 'Darbuotojo šiame žiniaraštyje nėra.');
+      const total = money.add(l.paid, amount);
+      if (money.cmp(total, l.net) > 0) throw new AppError(422, 'too_much', `${l.first_name} ${l.last_name}: jau išmokėta ${l.paid} €, su šia suma būtų ${total} € – daugiau nei priskaičiuota neto ${l.net} €.`);
+      const roles = await roleAccounts(db);
+      if (account) {
+        if (!roles.payroll_payable) throw new AppError(422, 'mapping_missing', 'Nenustatyta sąskaita „payroll_payable“ (Servisas → Kontavimo susiejimai).');
+        if (!(await db.query(`SELECT 1 FROM accounts WHERE code=$1 AND subtype='cash' AND postable AND active`, [account])).rowCount) throw new AppError(422, 'account', `Sąskaita ${account} nėra banko ar kasos sąskaita.`);
+      }
+      const pay = (await db.query(`INSERT INTO payroll_payments(run_id, line_id, employee_id, pay_date, amount, account_code, note, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+        [run.id, l.id, l.employee_id, b.date, money.norm(amount), account || null, s(b.note, 200), user.id])).rows[0];
+      let entryId = null;
+      if (account) {
+        const text = `DU išmokėjimas ${run.period}: ${l.first_name} ${l.last_name}`;
+        const e = await postEntry(db, {date: b.date, description: text, sourceType: 'payroll_payment', sourceId: pay.id, idempotencyKey: `payrollpay:${pay.id}`, userId: user.id,
+          lines: [{account: roles.payroll_payable, debit: amount, description: text}, {account, credit: amount, description: text}]});
+        entryId = e.id;
+        await db.query('UPDATE payroll_payments SET journal_entry_id=$2 WHERE id=$1', [pay.id, entryId]);
+      }
+      await audit(db, {userId: user.id, action: 'payroll.payment', entityType: 'payroll_run', entityId: run.id, details: {paymentId: pay.id, employeeId: l.employee_id, date: b.date, amount: money.norm(amount), account: account || null, entryId}});
+      const out = await loadRun(db, run.id);
+      out.lines = out.lines.map((x) => maskEmp(x, user));
+      return out;
+    });
+  });
+  // Remove a pay-out entered by mistake: its entry leaves the ledger with it.
+  r.delete('/api/payroll/payments/:id', async ({user, params}) => {
+    requireCap(user, 'approve');
+    return tx(pool, async (db) => {
+      const pay = (await db.query('SELECT * FROM payroll_payments WHERE id=$1 FOR UPDATE', [params.id])).rows[0];
+      if (!pay) throw new AppError(404, 'not_found', 'Išmokėjimas nerastas.');
+      await db.query('DELETE FROM payroll_payments WHERE id=$1', [pay.id]);
+      if (pay.journal_entry_id) {
+        await allowChange(db);
+        await db.query('DELETE FROM journal_lines WHERE entry_id=$1', [pay.journal_entry_id]);
+        await db.query('DELETE FROM journal_entries WHERE id=$1', [pay.journal_entry_id]);
+      }
+      await audit(db, {userId: user.id, action: 'payroll.payment_delete', entityType: 'payroll_run', entityId: pay.run_id, details: {paymentId: pay.id, employeeId: pay.employee_id, date: String(pay.pay_date).slice(0, 10), amount: pay.amount, account: pay.account_code, entryId: pay.journal_entry_id}});
+      const out = await loadRun(db, pay.run_id);
+      out.lines = out.lines.map((x) => maskEmp(x, user));
+      return out;
     });
   });
 }

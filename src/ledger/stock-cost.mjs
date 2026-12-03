@@ -109,7 +109,7 @@ export async function stockPositions(db, productIds, date, {roles = {}} = {}) {
  * day. Differences from before `date` are booked on `date`. The difference goes to cost of sales.
  * Only for products whose every sale carries its cost (a month costed by a monthly entry is reconciled there).
  */
-export async function reconcileStock(db, productIds, {date, roles, userId, invoiceId, label}) {
+export async function reconcileStock(db, productIds, {date, roles, userId, invoiceId, label, key = ''}) {
   if (!roles.cogs || !roles.inventory || !productIds.length) return [];
   const ids = (await db.query(`SELECT p.id FROM products p WHERE p.id = ANY($1::bigint[]) AND p.kind='goods' AND p.track_stock
     AND NOT EXISTS (SELECT 1 FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id WHERE l.product_id=p.id AND i.register='sales' AND l.cogs_amount IS NULL)`, [[...new Set(productIds.map(String))]])).rows.map((r) => String(r.id));
@@ -135,7 +135,7 @@ export async function reconcileStock(db, productIds, {date, roles, userId, invoi
       const diff = value - (booked + posted);
       if (diff === 0n) continue;
       const at = d, amt = fromUnits(diff < 0n ? -diff : diff, 2), up = diff > 0n;
-      const e = await postEntry(db, {date: at, description: `Atsargų savikainos patikslinimas – ${label}`.slice(0, 250), sourceType: 'stock_cost', sourceId: invoiceId, idempotencyKey: `stockadj:${invoiceId}:${id}:${at}`, userId,
+      const e = await postEntry(db, {date: at, description: `Atsargų savikainos patikslinimas – ${label}`.slice(0, 250), sourceType: 'stock_cost', sourceId: invoiceId, idempotencyKey: `stockadj:${invoiceId}${key ? `:${key}` : ''}:${id}:${at}`, userId,
         lines: [{account: p.account, debit: up ? amt : '0', credit: up ? '0' : amt, description: label}, {account: roles.cogs, debit: up ? '0' : amt, credit: up ? amt : '0', description: label}]});
       await db.query(`INSERT INTO stock_cost_adjustments(product_id, adj_date, account_code, amount, journal_entry_id, invoice_id) VALUES ($1,$2,$3,$4,$5,$6)`, [id, at, p.account, fromUnits(diff, 2), e.id, invoiceId]);
       posted += diff; n++;

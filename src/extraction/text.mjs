@@ -103,16 +103,75 @@ export async function ocrImage(imgPath, workDir, {languages = 'lit+eng', label =
   const {stdout: dims} = await exec('identify', ['-format', '%w %h', finalImg]);
   const [W, H] = dims.trim().split(/\s+/).map(Number);
   const outBase = path.join(workDir, `${label}-ocr`);
-  await exec('tesseract', [finalImg, outBase, '-l', languages, '--psm', '3', 'tsv'], {timeout: 240000});
+  // Table borders make Tesseract skip whole cells (quantities, totals in a boxed block). They are erased from the copy
+  // that is read; the preview image and the word coordinates stay those of the unchanged page.
+  const ocrImg = await eraseRuledLines(finalImg, W, H, workDir, label);
+  await exec('tesseract', [ocrImg, outBase, '-l', languages, '--psm', '3', 'tsv'], {timeout: 240000});
   const tsv = await fs.readFile(outBase + '.tsv', 'utf8');
   const words = [];
   for (const line of tsv.split('\n').slice(1)) {
     const c = line.split('\t');
     if (c.length < 12 || c[0] !== '5' || !c[11].trim()) continue;
+    if (/^[|¦]+$/.test(c[11].trim())) continue;   // what is left of a table border between two cells
     const [left, top, width, height, conf] = [c[6], c[7], c[8], c[9], c[10]].map(Number);
     words.push({text: c[11], bbox: [left / W, top / H, (left + width) / W, (top + height) / H], conf: Math.round(conf)});
   }
   return {words, width: W, height: H, image: await fs.readFile(finalImg), rotate, deskewed: true, osdNote};
+}
+
+/**
+ * Find thin straight rules (table borders, underlines) in a grayscale page and paint them white.
+ * A rule is a dark run at least `minLen` long whose thickness across is at most `maxThick`; filled bands, logos and
+ * photographs are thicker and stay. Returns the cleaned pixels and how many rules were erased.
+ */
+export function eraseRulesInGray(px, W, H, {minLen = Math.max(60, Math.round(W / 20)), maxThick = Math.max(6, Math.round(W / 250)), dark = 150} = {}) {
+  const out = Buffer.from(px);
+  const isDark = (x, y) => px[y * W + x] < dark;
+  let erased = 0;
+  const thickness = (x, y, dx, dy) => {      // dark extent through (x, y) along (dx, dy), capped
+    let n = 1;
+    for (let k = 1; k <= maxThick + 1; k++) { const xx = x + dx * k, yy = y + dy * k; if (xx < 0 || yy < 0 || xx >= W || yy >= H || !isDark(xx, yy)) break; n++; }
+    for (let k = 1; k <= maxThick + 1; k++) { const xx = x - dx * k, yy = y - dy * k; if (xx < 0 || yy < 0 || xx >= W || yy >= H || !isDark(xx, yy)) break; n++; }
+    return n;
+  };
+  const wipe = (x, y, dx, dy) => {           // clear the rule's cross-section at (x, y), with one pixel of halo
+    for (let k = 0; k <= maxThick + 1; k++) { const xx = x + dx * k, yy = y + dy * k; if (xx < 0 || yy < 0 || xx >= W || yy >= H) break; const d = isDark(xx, yy); out[yy * W + xx] = 255; if (!d) break; }
+    for (let k = 1; k <= maxThick + 1; k++) { const xx = x - dx * k, yy = y - dy * k; if (xx < 0 || yy < 0 || xx >= W || yy >= H) break; const d = isDark(xx, yy); out[yy * W + xx] = 255; if (!d) break; }
+  };
+  const scan = (outer, inner, at, dx, dy) => { // runs along the inner axis; (dx, dy) is the direction across the rule
+    for (let o = 0; o < outer; o++) {
+      let start = -1;
+      for (let i = 0; i <= inner; i++) {
+        const d = i < inner && isDark(...at(o, i));
+        if (d && start < 0) start = i;
+        if (!d && start >= 0) {
+          const len = i - start;
+          if (len >= minLen) {
+            let thin = 0, seen = 0;
+            for (let j = start; j < i; j += 4) { seen++; if (thickness(...at(o, j), dx, dy) <= maxThick) thin++; }
+            if (thin >= seen * 0.9) { for (let j = start; j < i; j++) wipe(...at(o, j), dx, dy); erased++; }
+          }
+          start = -1;
+        }
+      }
+    }
+  };
+  scan(H, W, (y, x) => [x, y], 0, 1);   // horizontal rules
+  scan(W, H, (x, y) => [x, y], 1, 0);   // vertical rules
+  return {px: out, erased};
+}
+
+async function eraseRuledLines(img, W, H, workDir, label) {
+  try {
+    const {stdout} = await run('convert', [img, '-colorspace', 'Gray', '-depth', '8', 'gray:-'], {encoding: 'buffer', maxBuffer: 512 * 1024 * 1024, timeout: OCR_TIMEOUT});
+    if (stdout.length !== W * H) return img;
+    const {px, erased} = eraseRulesInGray(stdout, W, H);
+    if (erased < 3) return img;            // a stray underline is not a table: read the page as it is
+    const raw = path.join(workDir, `${label}-norules.gray`), out = path.join(workDir, `${label}-norules.png`);
+    await fs.writeFile(raw, px);
+    await exec('convert', ['-size', `${W}x${H}`, '-depth', '8', `gray:${raw}`, out]);
+    return out;
+  } catch { return img; }
 }
 
 export async function extractPdf(file, workDir, opts = {}) {

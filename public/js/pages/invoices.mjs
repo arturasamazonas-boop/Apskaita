@@ -1,5 +1,5 @@
 // Shared invoice list, detail and manual invoice form (used by Pardavimai and Pirkimai).
-import {h, clear, get, post, pageHeader, section, table, badge, PAY, DOC_TYPE, eur, money, date, dateTime, guard, select, input, field, pager, debounce, can, openFile, toast, LINE_TYPE, VAT_T, yearStart, today, apiUrl, modal, promptDialog} from '../core.mjs';
+import {h, clear, get, post, del, confirmDialog, pageHeader, section, table, badge, PAY, DOC_TYPE, eur, money, date, dateTime, guard, select, input, field, pager, debounce, can, openFile, toast, LINE_TYPE, VAT_T, yearStart, today, apiUrl, modal, promptDialog} from '../core.mjs';
 import {invoiceDrop} from '../lib/invoice-drop.mjs';
 
 export async function invoiceList(main, register, state, extraTabs = null) {
@@ -43,23 +43,42 @@ export async function invoiceDetail(main, id, state) {
   // Correct (same number) or annul an invoice issued here, while nothing depends on it yet.
   if (inv.change && !inv.change.annulled && can(state.user, 'write')) {
     const why = inv.change.blockers.join(' ');
-    actions.push(h('button', {class: 'btn', disabled: !!why, title: why || 'Atidaroma peržiūrai su dabartiniais duomenimis; patvirtinus numeris lieka tas pats', onclick: () => guard(async () => {
-      const r = await post(`/api/invoices/${inv.id}/correct`, {}); toast('Pataisykite ir patvirtinkite – numeris liks tas pats.', 'info'); location.hash = `#/deze/${r.documentId}`;
+    actions.push(h('button', {class: 'btn', disabled: !!why, title: why || 'Atidaroma peržiūrai su dabartiniais duomenimis; patvirtinus pakeitimai išsaugomi toje pačioje sąskaitoje (tas pats numeris, papildomas dokumentas nekuriamas)', onclick: () => guard(async () => {
+      const r = await post(`/api/invoices/${inv.id}/correct`, {}); toast('Pataisykite ir patvirtinkite – pakeitimai bus išsaugoti toje pačioje sąskaitoje.', 'info'); location.hash = `#/deze/${r.documentId}`;
     })}, 'Taisyti'));
-    if (can(state.user, 'approve')) actions.push(h('button', {class: 'btn btn-danger', disabled: !!why, title: why || 'Visos sumos atšaukiamos; numeris lieka pažymėtas „Anuliuota“', onclick: () => guard(async () => {
+    if (can(state.user, 'approve')) actions.push(h('button', {class: 'btn btn-danger', disabled: !!why, title: why || 'Sąskaita lieka sąraše pažymėta „Anuliuota“, be sumų; ją galima ir visai ištrinti', onclick: () => guard(async () => {
       const reason = await promptDialog(`Anuliuoti ${inv.series} ${inv.number}`, 'Priežastis (pvz., išrašyta per klaidą)', {minLength: 3});
       if (!reason) return;
       await post(`/api/invoices/${inv.id}/annul`, {reason}); toast('Sąskaita anuliuota.', 'ok'); invoiceDetail(main, id, state);
     })}, 'Anuliuoti'));
   }
+  // Delete outright: the invoice leaves the registers, the ledger and the list.
+  if (inv.removal && can(state.user, 'approve')) {
+    const why = inv.removal.blockers.join(' ');
+    actions.push(h('button', {class: 'btn btn-danger', disabled: !!why, title: why || 'Sąskaita pašalinama iš registrų, didžiosios knygos ir sąrašo', onclick: () => guard(async () => {
+      const label = `${inv.series} ${inv.number}`.trim();
+      const text = inv.register === 'sales'
+        ? `Sąskaita ${label} bus pašalinta iš pardavimų registro, didžiosios knygos, i.SAF ir sąrašo; prekės grįš į atsargas. Jei tai paskutinis serijos numeris, jis bus panaudotas kitai sąskaitai; jei ne – numeracijoje liks tarpas. Ištrintos sąskaitos turinys lieka tik audito žurnale. Jei sąskaita jau išsiųsta pirkėjui, vietoj trynimo išrašykite kreditinę sąskaitą.`
+        : `Pirkimo sąskaita ${label} bus pašalinta iš pirkimų registro, didžiosios knygos ir i.SAF; prekės bus nurašytos iš atsargų. Įkeltas dokumentas grįš į dokumentų dėžutę – ten jį galėsite pataisyti ir patvirtinti iš naujo arba pašalinti.`;
+      if (!(await confirmDialog(`Ištrinti ${label}?`, text, 'Ištrinti'))) return;
+      const r = await del(`/api/invoices/${inv.id}`);
+      toast(r.reopened ? 'Sąskaita ištrinta; dokumentas grąžintas į dėžutę.' : r.gap ? `Sąskaita ištrinta. Numeris ${r.number} nebebus naudojamas – numeracijoje liko tarpas.` : 'Sąskaita ištrinta.', r.gap ? 'info' : 'ok');
+      location.hash = r.reopened ? `#/deze/${r.reopened}` : `#/${base}`;
+    })}, 'Ištrinti'));
+  }
   const cp = inv.counterparty_snapshot || {};
+  // An annulled invoice has no amounts left: what it said is shown from the copy kept at annulment.
+  const was = inv.annulled_at && inv.annulled_content ? {lines: (inv.annulled_content.lines || []).map((l, i) => ({line_no: i + 1, description: l.description, quantity: l.quantity, unit_price: l.unitPrice, net: l.net, tax_code: l.taxCode, vat_rate: l.vatRate, vat: l.vat, account_code: l.accountCode, line_type: l.lineType})),
+    net: inv.annulled_content.net, vat: inv.annulled_content.vat, gross: inv.annulled_content.gross} : null;
   // A corrected invoice (same number) is shown as it stands now; the original and the corrections are listed below.
-  const shown = inv.corrected && !inv.change?.annulled ? {lines: inv.currentLines, net: inv.corrected.net, vat: inv.corrected.vat, gross: inv.corrected.gross} : {lines: inv.lines, net: inv.net_total, vat: inv.vat_total, gross: inv.gross_total};
+  const shown = was || (inv.corrected && !inv.change?.annulled ? {lines: inv.currentLines, net: inv.corrected.net, vat: inv.corrected.vat, gross: inv.corrected.gross} : {lines: inv.lines, net: inv.net_total, vat: inv.vat_total, gross: inv.gross_total});
   clear(main, pageHeader(`${DOC_TYPE[inv.doc_type] || ''} ${inv.series} ${inv.number}`, h('a', {class: 'btn btn-small', href: `#/${base}`}, '‹ Sąrašas'), ...actions),
     inv.openCorrection ? h('p', {class: 'issue issue-warning'}, 'Pradėtas šios sąskaitos taisymas dar nepatvirtintas. ', h('a', {href: `#/deze/${inv.openCorrection.document_id}`}, 'Tęsti taisymą')) : null,
     inv.corrected && !inv.change?.annulled ? h('p', {class: 'issue issue-warning'}, 'Sąskaita pataisyta (numeris tas pats): rodomos dabartinės eilutės ir sumos. Pradinis įrašas ir koregavimai – „Susiję dokumentai“.') : null,
-    inv.change?.annulled ? h('p', {class: 'issue issue-error'}, 'ANULIUOTA – visos šios sąskaitos sumos atšauktos (žr. susijusius koregavimus).') : null,
+    inv.change?.annulled ? h('p', {class: 'issue issue-error'}, inv.annulled_at ? `ANULIUOTA ${date(inv.annulled_at)}${inv.annul_reason ? ` – ${inv.annul_reason}` : ''}. Sumos į apskaitą nebeįeina; žemiau – ką sąskaita rodė iki anuliavimo. Ją galima ištrinti iš sąrašo mygtuku „Ištrinti“.` : 'ANULIUOTA – visos šios sąskaitos sumos atšauktos (žr. susijusius koregavimus).') : null,
+    !inv.annulled_at && Number(inv.revision) > 1 ? h('p', {class: 'hint'}, `Sąskaita pataisyta ${dateTime(inv.edited_at)} (pakeitimai išsaugoti šioje sąskaitoje; ankstesnis turinys – audito žurnale).`) : null,
     inv.change && inv.change.blockers.length && !inv.change.annulled ? h('p', {class: 'hint'}, `Taisyti ar anuliuoti nebegalima: ${inv.change.blockers.join(' ')}`) : null,
+    inv.removal?.blockers.length && can(state.user, 'approve') ? h('p', {class: 'hint'}, `Ištrinti negalima: ${inv.removal.blockers.join(' ')}`) : null,
     h('div', {class: 'cols'},
       section('Rekvizitai', h('dl', {class: 'dl'},
         h('dt', null, 'Išrašyta'), h('dd', null, date(inv.issue_date)), h('dt', null, 'PVM data'), h('dd', null, date(inv.vat_point_date)), h('dt', null, 'Terminas'), h('dd', null, date(inv.corrected ? inv.corrected.dueDate : inv.due_date)),

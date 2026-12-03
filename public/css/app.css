@@ -89,7 +89,7 @@ table.grid { width: 100%; border-collapse: collapse; font-size: .92rem; }
 .grid td.empty { text-align: center; color: var(--muted); padding: 1.5rem; }
 .grid.lines input, .grid.lines select { min-height: 32px; padding: .25rem .35rem; font-size: .88rem; }
 .grid .line-note td { border-bottom: 1px solid var(--border); padding-top: 0; color: var(--muted); }
-.w-desc { min-width: 220px; } .w-num { width: 90px; text-align: right; } .w-unit { width: 64px; }
+.w-desc { min-width: 220px; } .w-prod { width: 150px; max-width: 150px; } .w-num { width: 90px; text-align: right; } .w-unit { width: 64px; }
 .cell-warn { background: var(--warn-bg); }
 .clip { display: inline-block; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .neg { color: var(--error); } .pos { color: var(--ok); }

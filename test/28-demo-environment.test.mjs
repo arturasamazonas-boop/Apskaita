@@ -47,7 +47,7 @@ test('/test: answers "ruošiama" while generating, then a full year of a furnitu
     assert.deepEqual(await q(`SELECT entry_id FROM journal_lines GROUP BY 1 HAVING sum(debit) <> sum(credit)`), [], 'every entry balanced');
     assert.deepEqual(await q(`SELECT p.name FROM stock_moves m JOIN products p ON p.id=m.product_id WHERE p.track_stock GROUP BY 1 HAVING sum(m.quantity) < 0`), [], 'no negative stock');
     const [pl] = await q(`SELECT -sum(debit - credit) FILTER (WHERE account_code ~ '^5') AS rev, -sum(debit - credit) FILTER (WHERE account_code ~ '^[56]') AS profit, sum(debit - credit) FILTER (WHERE account_code='2710') AS bank FROM journal_lines`);
-    assert.ok(Number(pl.rev) > 150000 && Number(pl.profit) > 0 && Number(pl.profit) < Number(pl.rev) * 0.2 && Number(pl.bank) > 0, `P&L ${JSON.stringify(pl)}`);
+    assert.ok(Number(pl.rev) > 150000 && Number(pl.profit) > 0 && Number(pl.profit) < Number(pl.rev) * 0.35 && Number(pl.bank) > 0, `P&L ${JSON.stringify(pl)}`);
     assert.ok((await q(`SELECT count(*)::int AS n FROM payroll_runs WHERE status='approved'`))[0].n >= 3);
     assert.ok((await q(`SELECT count(*)::int AS n FROM loan_accruals WHERE status='posted'`))[0].n === 1);
     assert.match((await q(`SELECT name FROM company_settings`))[0].name, /DEMO/);

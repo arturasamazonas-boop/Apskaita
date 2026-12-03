@@ -9,7 +9,7 @@ import {audit} from '../audit.mjs';
 import {requireCap} from '../auth/auth.mjs';
 import {money, toUnits, fromUnits, divRound} from '../lib/money.mjs';
 import {stockPositions, issueCost, reconcileStock} from '../ledger/stock-cost.mjs';
-import {postEntry} from '../ledger/ledger.mjs';
+import {postEntry, allowChange, validateLines} from '../ledger/ledger.mjs';
 import {extractPdf, extractImage, extractDocx, plainText} from '../extraction/text.mjs';
 import {parseInvoice, PROVIDER} from '../extraction/invoice-parser.mjs';
 import {addFile, currentOriginal, createDocument, refreshSearch, loadDocumentForUser} from '../vault/documents.mjs';
@@ -122,7 +122,9 @@ export async function createProposalVersion(db, {documentId = null, externalOrde
   const related = data.relatedDocument && !data.relatedInvoiceId && data.register ? await findRelatedInvoice(db, data) : null;
   if (related) data = {...data, relatedInvoiceId: String(related.id)};
   const {computed, issues, blocking} = computeProposal(data, {...ctx, duplicates});
-  if (kind === 'correction') issues.push({level: 'info', field: 'kind', code: 'correction', message: 'Tai koregavimo pasiūlymas jau užregistruotam dokumentui: patvirtinus bus užregistruotas skirtumas, originalus įrašas nekeičiamas.'});
+  if (kind === 'correction') issues.push({level: 'info', field: 'kind', code: 'correction', message: data.register === 'sales' && correctsInvoiceId
+    ? 'Taisoma jau užregistruota sąskaita: patvirtinus pakeitimai bus išsaugoti toje pačioje sąskaitoje (tas pats numeris, tas pats didžiosios knygos įrašas), o ankstesnis turinys liks audito žurnale.'
+    : 'Tai koregavimo pasiūlymas jau užregistruotam dokumentui: patvirtinus bus užregistruotas skirtumas, originalus įrašas nekeičiamas.'});
   const where = documentId ? 'document_id=$1' : 'external_order_id=$1';
   const key = documentId || externalOrderId;
   const prev = (await db.query(`SELECT max(version) AS v FROM proposals WHERE ${where}`, [key])).rows[0];
@@ -183,6 +185,8 @@ function sanitizeData(input, prev) {
         sourceNet: amt(l.sourceNet), vatRate: amt(l.vatRate), taxCode: str(l.taxCode, 10), accountCode: str(l.accountCode, 8),
         lineType: LINE_TYPES.includes(l.lineType) ? l.lineType : '', vatTreatment: VAT_TREATMENTS.includes(l.vatTreatment) ? l.vatTreatment : '',
         productId: l.productId ? String(l.productId) : null,
+        // "Nauja prekės kortelė" ticked on the review screen: the card is created when the document is approved.
+        newProduct: !l.productId && l.newProduct === true,
         // Stable line identity: edits, flags and provenance follow the line even when another line is deleted.
         lineId: str(l.lineId, 24) || old.lineId || `n${Date.now().toString(36)}${i}`,
         // A tax code chosen by the user stays until the rate changes again.
@@ -332,9 +336,7 @@ export async function approveProposal(pool, user, proposalId, {contentHash: hash
       if (blockers.length) throw new AppError(409, 'locked', blockers.join(' '));
       const d10 = (v) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : '');
       const changed = [];
-      if (String(data.counterparty?.id || '') !== String(orig.counterparty_id || '')) changed.push('pirkėją');
-      if (d10(data.issueDate) !== d10(orig.issue_date)) changed.push('išrašymo datą');
-      if (d10(data.vatPointDate) !== d10(orig.vat_point_date)) changed.push('PVM apskaičiavimo datą');
+      void d10; // the buyer and the dates may be corrected on the invoice itself; its number and currency stay as issued
       if ((data.currency || 'EUR') !== orig.currency) changed.push('valiutą');
       if (`${data.series || ''} ${data.number || ''}`.trim() !== `${orig.series} ${orig.number}`.trim()) changed.push('numerį');
       if (changed.length) throw new AppError(422, 'locked_fields', `Taisant sąskaitą negalima keisti: ${changed.join(', ')}. Anuliuokite ją ir išrašykite naują.`);
@@ -350,6 +352,30 @@ export async function approveProposal(pool, user, proposalId, {contentHash: hash
       await audit(db, {userId: user.id, action: 'counterparty.create', entityType: 'counterparty', entityId: cpId, details: {fromProposal: p.id}});
     } else {
       await db.query(`UPDATE counterparties SET is_supplier = is_supplier OR $2, is_customer = is_customer OR $3 WHERE id=$1`, [cpId, data.register === 'purchase', data.register === 'sales']);
+    }
+    // Product cards asked for on the review screen: one per name, created now (a card with the same name is reused), so
+    // that the goods come into stock and their cost follows them when they are sold.
+    const newCards = new Map();
+    for (const l of data.lines || []) {
+      if (l.productId || !l.newProduct || !String(l.description || '').trim()) continue;
+      const name = String(l.description).trim().slice(0, 300), key = name.toLowerCase();
+      if (!newCards.has(key)) {
+        let id = (await db.query('SELECT id FROM products WHERE lower(name)=lower($1) AND active ORDER BY id LIMIT 1', [name])).rows[0]?.id;
+        if (!id) {
+          const service = ['service', 'revenue_services'].includes(l.lineType);
+          const sku = l.sku && !(await db.query('SELECT 1 FROM products WHERE sku=$1', [l.sku])).rowCount ? l.sku : '';
+          const price = !data.currency || data.currency === 'EUR' ? (/^\d+(\.\d+)?$/.test(String(l.unitPrice || '')) ? l.unitPrice : null) : null;
+          const taxCode = ctx.taxCodes.some((t) => t.code === l.taxCode) ? l.taxCode : 'PVM1';
+          id = (await db.query(`INSERT INTO products(name, sku, kind, unit, tax_code, purchase_price, unit_price, expense_account, revenue_account, supplier_id, track_stock)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+          [name, sku, service ? 'service' : 'goods', l.unit || 'vnt.', taxCode, data.register === 'purchase' ? price : null, data.register === 'sales' ? price : null,
+            data.register === 'purchase' && ctx.accounts.has(l.accountCode) ? l.accountCode : null, data.register === 'sales' && ctx.accounts.has(l.accountCode) ? l.accountCode : null,
+            data.register === 'purchase' ? cpId : null, !service])).rows[0].id;
+          await audit(db, {userId: user.id, action: 'product.create', entityType: 'product', entityId: id, details: {fromProposal: p.id, name}});
+        }
+        newCards.set(key, String(id));
+      }
+      l.productId = newCards.get(key);
     }
     // Numbering for invoices issued in this application (unique under concurrency: row lock + unique index).
     let series = data.series || '', number = data.number;
@@ -386,6 +412,10 @@ export async function approveProposal(pool, user, proposalId, {contentHash: hash
     let entryLines = computed.entries.map((e) => ({account: e.account, debit: e.debit, credit: e.credit, counterpartyId: e.counterparty ? cpId : null, description: `${series} ${number}`.trim()}));
     let relatedId = data.relatedInvoiceId || null;
     let numberKeyValue = computed.numberKey;
+    // A sales invoice issued here is corrected (or annulled) on its own row: same invoice, same journal entry.
+    if (p.kind === 'correction' && data.register === 'sales' && p.corrects_invoice_id) {
+      return correctInPlace(db, {p, data, annul, lines, totals, vatRows, entryLines, cpId, ctx, company, user, computed, newCards});
+    }
     // Cost of sales with the sale (perpetual inventory): goods lines take the product's weighted average cost on the
     // invoice date; a credit note returns the goods at the cost of the original sale. D cost of sales / K inventory.
     // A correction reverses the cost of the old lines (in the delta below) and books the cost of the new ones.
@@ -467,8 +497,117 @@ export async function approveProposal(pool, user, proposalId, {contentHash: hash
     if (p.kind === 'correction' && data.register === 'sales') await enqueue(db, 'render_invoice_pdf', {invoiceId: String(relatedId), correctionId: String(invoiceId)}, {idempotencyKey: `pdf:${relatedId}:c${invoiceId}`});
     if (p.external_order_id) await db.query(`UPDATE external_orders SET state='posted', invoice_id=COALESCE(invoice_id,$2), updated_at=now() WHERE id=$1`, [p.external_order_id, invoiceId]);
     await audit(db, {userId: user.id, action: 'proposal.approve', entityType: 'proposal', entityId: p.id, details: {invoiceId, journalEntryId: entry.id, version: p.version, contentHash: p.content_hash, documentId: p.document_id, gross: totals.gross}});
-    return {invoiceId, journalEntryId: entry.id, number: `${series} ${number}`.trim(), ...(cogs && {cogs: cogs.total, cogsMissing: cogs.missing, cogsCardPrice: cogs.cardPriced, cogsShort: cogs.short}), ...(stockAdjustments.length && {stockAdjustments})};
+    return {invoiceId, journalEntryId: entry.id, number: `${series} ${number}`.trim(), ...(newCards.size && {productsLinked: newCards.size}), ...(cogs && {cogs: cogs.total, cogsMissing: cogs.missing, cogsCardPrice: cogs.cardPriced, cogsShort: cogs.short}), ...(stockAdjustments.length && {stockAdjustments})};
   });
+}
+
+/**
+ * Correct or annul a sales invoice on the invoice itself (called inside the approval transaction). The invoice keeps
+ * its id and number and its journal entry keeps its number: lines, VAT rows, totals and entry lines are replaced by
+ * the reviewed content, the cost of sales is booked anew for the new lines. Earlier "correction" documents of the
+ * invoice (made before corrections were kept on the invoice) are folded into it. What the invoice said before goes
+ * to the audit log. Annulment leaves the number in the list, marked, with no amounts and no journal entry.
+ */
+async function correctInPlace(db, {p, data, annul, lines, totals, vatRows, entryLines, cpId, ctx, company, user, computed, newCards}) {
+  const rootId = p.corrects_invoice_id;
+  const inv = (await db.query('SELECT * FROM invoices WHERE id=$1 FOR UPDATE', [rootId])).rows[0];
+  const d10 = (v) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
+  const legacy = (await db.query(`SELECT id, journal_entry_id FROM invoices WHERE related_invoice_id=$1 AND doc_type='correction' ORDER BY id`, [rootId])).rows;
+  const groupIds = [rootId, ...legacy.map((r) => r.id)];
+  // The invoice as it stood (with its earlier corrections), for the audit log and for an annulled invoice's PDF.
+  const cur = legacy.length
+    ? (await db.query(`SELECT * FROM invoice_lines WHERE invoice_id=$1 AND description NOT LIKE 'Atšaukiama: %' ORDER BY line_no`, [legacy.at(-1).id])).rows
+    : (await db.query('SELECT * FROM invoice_lines WHERE invoice_id=$1 ORDER BY line_no', [rootId])).rows;
+  const curVat = (await db.query(`SELECT tax_code, isaf_code, rate, sum(taxable) AS taxable, sum(vat) AS vat FROM invoice_vat_rows WHERE invoice_id = ANY($1::bigint[]) GROUP BY 1,2,3 HAVING sum(taxable) <> 0 OR sum(vat) <> 0`, [groupIds])).rows;
+  const curTot = (await db.query('SELECT sum(net_total) AS net, sum(vat_total) AS vat, sum(gross_total) AS gross FROM invoices WHERE id = ANY($1::bigint[])', [groupIds])).rows[0];
+  const before = {issueDate: d10(inv.issue_date), dueDate: d10(inv.due_date), counterparty: inv.counterparty_snapshot?.name, net: curTot.net, vat: curTot.vat, gross: curTot.gross,
+    lines: cur.map((l) => ({description: l.description, quantity: l.quantity, unit: l.unit, unitPrice: l.unit_price, discount: l.discount, net: l.net, vat: l.vat, gross: l.gross, taxCode: l.tax_code, vatRate: l.vat_rate, accountCode: l.account_code, productId: l.product_id, sku: l.sku, lineType: l.line_type})),
+    vatRows: curVat};
+  if (!annul && JSON.stringify([before.issueDate, before.dueDate, String(inv.counterparty_id || ''), d10(inv.vat_point_date), inv.payment_reference, inv.order_reference, before.lines.map((l) => [l.description, l.sku || '', String(Number(l.quantity)), l.unit || '', String(Number(l.unitPrice)), String(Number(l.discount || 0)), l.taxCode, l.accountCode, String(l.productId || '')])])
+      === JSON.stringify([d10(data.issueDate), d10(data.dueDate), String(cpId || ''), d10(data.vatPointDate), data.paymentReference || '', data.orderReference || '', lines.map((l) => [l.description, l.sku || '', String(Number(l.quantity)), l.unit || '', String(Number(l.unitPrice)), String(Number(l.discount || 0)), l.taxCode, l.accountCode, String(l.productId || '')])])
+      && (await db.query(`SELECT coalesce(data->>'notes','') AS n FROM proposals WHERE id=$1`, [inv.proposal_id])).rows[0]?.n === (data.notes || '')) {
+    throw new AppError(422, 'no_change', 'Koregavimas nieko nekeičia.');
+  }
+  const products = [...new Set([...cur.map((l) => l.product_id), ...lines.map((l) => l.productId)].filter(Boolean).map(String))];
+  // Old lines whose cost is inside a confirmed monthly cost-of-sales entry (no cost on the line): that cost comes
+  // back on this invoice's entry, so the confirmed month stays right when the new lines are costed here.
+  const confirmed = async (month) => (await db.query(`SELECT 1 FROM cogs_periods c WHERE c.period=$1 AND (c.journal_entry_id IS NULL OR NOT EXISTS (SELECT 1 FROM journal_entries r WHERE r.reverses_entry_id=c.journal_entry_id))`, [month])).rowCount > 0;
+  const coveredByAccount = new Map();
+  if (company.auto_cogs === false && await confirmed(before.issueDate.slice(0, 7))) {
+    const ids = [...new Set(cur.filter((l) => l.cogs_amount === null && l.product_id && l.line_type === 'revenue_goods').map((l) => String(l.product_id)))];
+    const pos = ids.length ? await stockPositions(db, ids, '9999-12-31', {roles: ctx.roles}) : new Map();
+    for (const id of ids) {
+      const ps = pos.get(id), rec = ps?.sold.get(String(rootId));
+      if (ps && !ps.expensed && rec && rec.v !== 0n) coveredByAccount.set(ps.account, money.add(coveredByAccount.get(ps.account) || '0', fromUnits(rec.v, 2)));
+    }
+  }
+  await allowChange(db);
+  // Take the old content out: lines and VAT rows of the invoice and of its earlier correction documents, their entries' lines.
+  const entryIds = [inv.journal_entry_id, ...legacy.map((r) => r.journal_entry_id)].filter(Boolean);
+  await db.query('UPDATE stock_cost_adjustments SET invoice_id=$1 WHERE invoice_id = ANY($2::bigint[])', [rootId, legacy.map((r) => r.id)]);
+  await db.query('DELETE FROM invoice_lines WHERE invoice_id = ANY($1::bigint[])', [groupIds]);
+  await db.query('DELETE FROM invoice_vat_rows WHERE invoice_id = ANY($1::bigint[])', [groupIds]);
+  await db.query('DELETE FROM journal_lines WHERE entry_id = ANY($1::bigint[])', [entryIds]);
+  if (legacy.length) {
+    await db.query(`DELETE FROM invoices WHERE id = ANY($1::bigint[])`, [legacy.map((r) => r.id)]);
+    await db.query('DELETE FROM journal_entries WHERE id = ANY($1::bigint[])', [legacy.map((r) => r.journal_entry_id).filter(Boolean)]);
+  }
+  // The cost of the new lines, on stock as it is without this invoice.
+  const monthConfirmed = await confirmed(String(annul ? before.issueDate : data.issueDate).slice(0, 7));
+  const cogs = !annul && (company.auto_cogs !== false || monthConfirmed) ? await saleCost(db, data, lines, ctx.roles, {root: null}) : null;
+  const label = `${inv.series} ${inv.number}`.trim();
+  {
+    const side = (account, v, debitWhenPositive) => { const pos = money.sign(v) > 0 === debitWhenPositive, amt = money.abs(v); return {account, debit: pos ? amt : '0', credit: pos ? '0' : amt, counterpartyId: null, description: `${label} savikaina`}; };
+    const byAccount = new Map(cogs ? cogs.byAccount : []);
+    for (const [account, v] of coveredByAccount) byAccount.set(account, money.sub(byAccount.get(account) || '0', v));
+    const total = money.sum([...byAccount.values()]);
+    if (!money.isZero(total)) entryLines.push(side(ctx.roles.cogs || '6000', total, true));
+    for (const [account, v] of byAccount) if (!money.isZero(v)) entryLines.push(side(account, v, false));
+  }
+  const norm = entryLines.filter((l) => !money.isZero(l.debit || '0') || !money.isZero(l.credit || '0')).map((l) => ({...l, description: l.description || label}));
+  let entryId = inv.journal_entry_id;
+  const description = annul ? `Anuliuota ${label}: savikainos grąžinimas` : `Pardavimas ${label} – ${data.counterparty.name}`;
+  const cpSnapshot = {...data.counterparty, id: String(cpId)};
+  const setInvoice = async (extra, values) => db.query(`UPDATE invoices SET issue_date=$2, vat_point_date=$3, due_date=$4, counterparty_id=$5, counterparty_key=$6, counterparty_snapshot=$7, net_total=$8, vat_total=$9, gross_total=$10,
+      proposal_id=$11, journal_entry_id=$12, order_reference=$13, payment_reference=$14, edited_at=now(), edited_by=$15, revision=revision+1${extra} WHERE id=$1`,
+  [rootId, annul ? inv.issue_date : data.issueDate, annul ? inv.vat_point_date : data.vatPointDate || null, annul ? inv.due_date : data.dueDate || null, annul ? inv.counterparty_id : cpId, annul ? inv.counterparty_key : computed.counterpartyKey,
+    annul ? inv.counterparty_snapshot : cpSnapshot, totals.net, totals.vat, totals.gross, p.id, entryId, annul ? inv.order_reference : data.orderReference || '', annul ? inv.payment_reference : data.paymentReference || '', user.id, ...values]);
+  if (!norm.length) {
+    // No amounts left: the invoice stands in the list with its number, without a journal entry.
+    entryId = null;
+    await setInvoice(annul ? ', annulled_at=now(), annul_reason=$16, annulled_content=$17' : '', annul ? [String(data.notes || '').replace(/^Anuliuota:\s*/, ''), JSON.stringify(before)] : []);
+    if (inv.journal_entry_id) await db.query('DELETE FROM journal_entries WHERE id=$1', [inv.journal_entry_id]);
+    // The VAT codes stay as zero rows: i.SAF reports an annulled invoice (type AN) with its codes and no amounts.
+  } else {
+    const v = validateLines(norm);
+    if (!v.ok) throw new AppError(422, 'unbalanced', v.errors.join(' '), {errors: v.errors});
+    if (entryId) await db.query('UPDATE journal_entries SET entry_date=$2, description=$3, edited_at=now(), edited_by=$4 WHERE id=$1', [entryId, annul ? before.issueDate : data.issueDate, description, user.id]);
+    else entryId = (await db.query(`INSERT INTO journal_entries(entry_date, description, source_type, source_id, idempotency_key, created_by) VALUES ($1,$2,'invoice',$3,$4,$5) RETURNING id`, [annul ? before.issueDate : data.issueDate, description, String(rootId), `proposal:${p.id}`, user.id])).rows[0].id;
+    for (const l of norm) await db.query('INSERT INTO journal_lines(entry_id, account_code, debit, credit, counterparty_id, description) VALUES ($1,$2,$3,$4,$5,$6)', [entryId, String(l.account), money.norm(l.debit || '0'), money.norm(l.credit || '0'), l.counterpartyId || null, l.description || '']);
+    await setInvoice(annul ? ', annulled_at=now(), annul_reason=$16, annulled_content=$17' : '', annul ? [String(data.notes || '').replace(/^Anuliuota:\s*/, ''), JSON.stringify(before)] : []);
+    let n = 0;
+    for (const l of lines) {
+      n++;
+      await db.query(`INSERT INTO invoice_lines(invoice_id, line_no, description, sku, product_id, quantity, unit, unit_price, discount, net, tax_code, vat_rate, vat, gross, account_code, line_type, vat_treatment, rule_id, cogs_amount)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+      [rootId, n, l.description, l.sku || '', l.productId || null, l.quantity, l.unit || '', l.unitPrice, money.norm(l.discount || '0'), l.net, l.taxCode, l.rate ?? '0', l.vat, l.gross, l.accountCode, l.lineType, l.vatTreatment, null, cogs?.byLine.get(l) ?? null]);
+    }
+    for (const v2 of vatRows) await db.query(`INSERT INTO invoice_vat_rows(invoice_id, tax_code, isaf_code, rate, taxable, vat, deductible_vat) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [rootId, v2.taxCode, v2.isafCode || '', v2.rate, v2.taxable, v2.vat, v2.deductible]);
+  }
+  // An annulled invoice keeps its VAT codes as zero rows: i.SAF reports it (type AN) with its codes and no amounts.
+  if (annul) for (const v of curVat) await db.query(`INSERT INTO invoice_vat_rows(invoice_id, tax_code, isaf_code, rate, taxable, vat, deductible_vat) VALUES ($1,$2,$3,$4,0,0,0)`, [rootId, v.tax_code, v.isaf_code || '', v.rate]);
+  const stockAdjustments = company.auto_cogs !== false && products.length ? await reconcileStock(db, products, {date: d10(data.issueDate) < before.issueDate ? d10(data.issueDate) : before.issueDate, roles: ctx.roles, userId: user.id, invoiceId: rootId, label: `${label} (pataisyta)`, key: `p${p.id}`}) : [];
+  const revision = (await db.query('SELECT revision FROM invoices WHERE id=$1', [rootId])).rows[0].revision;
+  await db.query(`UPDATE proposals SET status='approved', decided_by=$2, decided_at=now() WHERE id=$1`, [p.id, user.id]);
+  if (p.document_id) {
+    await db.query(`UPDATE documents SET processing_status='posted', counterparty_id=$2, issue_date=$3, updated_at=now() WHERE id=$1`, [p.document_id, annul ? inv.counterparty_id : cpId, annul ? inv.issue_date : data.issueDate]);
+    await refreshSearch(db, p.document_id);
+  }
+  // The PDF is issued again with the same number, marked as corrected or annulled.
+  await enqueue(db, 'render_invoice_pdf', {invoiceId: String(rootId), revision}, {idempotencyKey: `pdf:${rootId}:r${revision}`});
+  await audit(db, {userId: user.id, action: annul ? 'invoice.annul' : 'invoice.edit', entityType: 'invoice', entityId: rootId, details: {proposalId: p.id, revision, before, after: annul ? null : {net: totals.net, vat: totals.vat, gross: totals.gross, issueDate: data.issueDate}, mergedCorrections: legacy.map((r) => r.id)}});
+  await audit(db, {userId: user.id, action: 'proposal.approve', entityType: 'proposal', entityId: p.id, details: {invoiceId: rootId, journalEntryId: entryId, version: p.version, contentHash: p.content_hash, documentId: p.document_id, gross: totals.gross, inPlace: true}});
+  return {invoiceId: rootId, journalEntryId: entryId, number: label, edited: true, ...(annul && {annulled: true}), ...(newCards?.size && {productsLinked: newCards.size}), ...(cogs && {cogs: cogs.total, cogsMissing: cogs.missing, cogsCardPrice: cogs.cardPriced, cogsShort: cogs.short}), ...(stockAdjustments.length && {stockAdjustments})};
 }
 
 /**

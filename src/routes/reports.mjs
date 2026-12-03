@@ -8,7 +8,7 @@ import {managementPL, directorSummary} from '../reports/director.mjs';
 import {monthClose} from '../reports/monthclose.mjs';
 import {taxCalendar, TAX_FORMS} from '../tax/calendar.mjs';
 import {cogsProposal} from '../reports/cogs.mjs';
-import {changeBlockers} from '../sales/edit.mjs';
+import {changeBlockers, deleteBlockers} from '../sales/edit.mjs';
 import {currentSalesLines} from '../sales/service.mjs';
 import {todayVilnius} from '../invoices/context.mjs';
 import {invoiceBalances} from '../ledger/balances.mjs';
@@ -373,8 +373,8 @@ export function register(r, {pool, storage}) {
     const rows = (await pool.query(`SELECT i.id, i.register, i.doc_type, i.series, i.number, i.issue_date,
         coalesce((SELECT c.due_date FROM invoices c WHERE c.related_invoice_id=i.id AND c.doc_type='correction' ORDER BY c.id DESC LIMIT 1), i.due_date) AS due_date, i.net_total, i.vat_total, i.gross_total, i.counterparty_snapshot->>'name' AS counterparty,
         i.document_id, i.related_invoice_id, i.store_id, s.name AS store_name, i.approved_at, i.external_order_id,
-        (i.doc_type IN ('invoice','vat_invoice') AND EXISTS (SELECT 1 FROM invoices c WHERE c.related_invoice_id=i.id AND c.doc_type='correction')
-          AND (SELECT sum(g.gross_total) FROM invoices g WHERE g.id=i.id OR (g.related_invoice_id=i.id AND g.doc_type='correction')) = 0) AS annulled
+        (i.annulled_at IS NOT NULL OR (i.doc_type IN ('invoice','vat_invoice') AND EXISTS (SELECT 1 FROM invoices c WHERE c.related_invoice_id=i.id AND c.doc_type='correction')
+          AND (SELECT sum(g.gross_total) FROM invoices g WHERE g.id=i.id OR (g.related_invoice_id=i.id AND g.doc_type='correction')) = 0)) AS annulled, i.revision, i.edited_at
       FROM invoices i LEFT JOIN stores s ON s.id=i.store_id ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY i.issue_date DESC, i.id DESC LIMIT ${limit + 1} OFFSET ${offset}`, params)).rows;
     const roots = rows.filter((x) => !['correction', 'credit_note'].includes(x.doc_type) || !x.related_invoice_id).map((x) => x.id);
     const bal = roots.length ? await invoiceBalances(pool, {ids: roots, limit: 1000}) : [];
@@ -401,6 +401,7 @@ export function register(r, {pool, storage}) {
     const corrected = cur?.correctionId ? {...(await pool.query(`SELECT sum(net_total) AS net, sum(vat_total) AS vat, sum(gross_total) AS gross FROM invoices WHERE id=$1 OR (related_invoice_id=$1 AND doc_type='correction')`, [inv.id])).rows[0],
       dueDate: (await pool.query(`SELECT p.data->>'dueDate' AS d FROM invoices i JOIN proposals p ON p.id=i.proposal_id WHERE i.id=$1`, [cur.correctionId])).rows[0]?.d || null} : null;
     const openCorrection = change ? (await pool.query(`SELECT id, document_id FROM proposals WHERE corrects_invoice_id=$1 AND kind='correction' AND status='open' LIMIT 1`, [inv.id])).rows[0] || null : null;
-    return {...inv, lines, vat, entry, related, balance, allocations, order, change, currentLines, corrected, openCorrection};
+    const removal = inv.doc_type === 'correction' ? null : await deleteBlockers(pool, inv.id).then(({blockers}) => ({blockers}));
+    return {...inv, lines, vat, entry, related, balance, allocations, order, change, currentLines, corrected, openCorrection, removal};
   });
 }

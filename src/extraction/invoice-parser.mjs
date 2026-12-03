@@ -6,6 +6,7 @@ import {fold, ltVatValid, ibanValid, normalizeVat, normalizeIban} from './ids.mj
 
 export const PROVIDER = {name: 'rules-lt', version: '1.0'};
 const LOW_CONF = 70;
+const isNum = (v) => typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v);
 
 const MONTHS = {sausio: 1, vasario: 2, kovo: 3, balandzio: 4, geguzes: 5, birzelio: 6, liepos: 7, rugpjucio: 8, rugsejo: 9, spalio: 10, lapkricio: 11, gruodzio: 12};
 
@@ -193,6 +194,23 @@ function partyBlocks(doc) {
     const t = at.seg.text.replace(/^[^:]*:\s*/, '');
     if (t && t !== at.seg.text) blocks[who].push({page, row: rows[at.i], seg: {...at.seg, text: t}});
   };
+  // "Pardavėjas   Faktus, UAB          Kodas 304142555": the name and a code printed on the label's own row.
+  const besideLabel = (who, at, otherAt) => {
+    if (!at) return;
+    const segs = rows[at.i].segments || [];
+    // "Pardavėjas Faktus, UAB" read as one segment: the rest of it is the name.
+    const own = at.seg.text.trim(), lm = (who === 'seller' ? SELLER_RE : BUYER_RE).exec(fold(own));
+    if (lm && !/:/.test(own)) { const rest = own.slice(lm[0].length).replace(/^[\s.–-]+/, ''); if (rest.length >= 2) blocks[who].push({page, row: rows[at.i], seg: {...at.seg, text: rest}}); }
+    const x0 = at.seg?.bbox?.[0];
+    for (let j = at.j + 1; j < segs.length; j++) {
+      if (otherAt && otherAt.i === at.i && j >= otherAt.j) break;
+      const f = fold(segs[j].text);
+      if (/^(serija|data|israsymo|saskaitos|nr\.?|terminas|apmoketi|moketi|uzsakym|lapas|psl)\b/.test(f.trim())) break;   // a document box beside the label
+      const near = x0 === undefined || !segs[j].bbox || (x0 < 0.45 ? segs[j].bbox[0] < 0.48 : true);
+      if (near || PARTY_ID_RE.test(f)) blocks[who].push({page, row: rows[at.i], seg: segs[j]});
+    }
+  };
+  const PARTY_ID_RE = /(kodas|\bk\.|pvm|vat\b|\blt\d{9,12}\b|\b\d{9}\b)/;
   if (sellerAt && buyerAt && sellerAt.i === buyerAt.i && rows[sellerAt.i].segments[0].bbox) {
     const split = Math.min(sellerAt.seg.bbox[0], buyerAt.seg.bbox[0]) === sellerAt.seg.bbox[0] ? buyerAt.seg.bbox[0] - 0.01 : sellerAt.seg.bbox[0] - 0.01;
     const sellerLeft = sellerAt.seg.bbox[0] < buyerAt.seg.bbox[0];
@@ -212,6 +230,7 @@ function partyBlocks(doc) {
     const take = (who, at, endIdx) => {
       if (!at) return;
       headerInline(who, at);
+      besideLabel(who, at, who === 'seller' ? buyerAt : sellerAt);
       // Keep only the column of the label: a document box on the other side (series, due date) is not the party.
       const x0 = at.seg?.bbox?.[0];
       const sameColumn = (seg) => x0 === undefined || !seg.bbox || (x0 < 0.45 ? seg.bbox[0] < 0.48 : seg.bbox[0] >= x0 - 0.05);
@@ -219,6 +238,10 @@ function partyBlocks(doc) {
         const f = fold(rows[i].text);
         if (stopRe.test(f) || rows[i].isTableRow) break;
         const segs = (rows[i].segments || []).filter(sameColumn);
+        // A company or VAT code printed at the right edge of the party's rows belongs to the party; a document box
+        // there (series, due date) has no such code and stays out.
+        const beside = (rows[i].segments || []).filter((seg) => !sameColumn(seg) && PARTY_ID_RE.test(fold(seg.text)) && !/(serija|data|terminas|uzsakym)/.test(fold(seg.text)));
+        for (const seg of beside) blocks[who].push({page, row: rows[i], seg});
         if (rows[i].segments?.length && !segs.length) continue;
         const text = segs.length ? segs.map((x) => x.text).join(' ') : rows[i].text;
         blocks[who].push({page, row: rows[i], seg: {...(segs[0] || rows[i].segments?.[0] || {}), text, words: segs.length ? segs.flatMap((x) => x.words || []) : rows[i].words, bbox: segs[0]?.bbox || rows[i].bbox}});
@@ -388,7 +411,7 @@ function isHeaderRow(row) {
   return keys.has('description') && hasNum >= 2 ? cols : null;
 }
 
-const TOTAL_RE = /^(suma be pvm|is viso|viso|tarpine suma|subtotal|total|pvm\s*\d|pvm suma|pvm:|bendra suma|apmoketi|moketi|suma su pvm|suma zodziais|grand total|net total)/;
+const TOTAL_RE = /^(suma be pvm|apmokestinama suma|neapmokestinama suma|is viso|viso|tarpine suma|subtotal|total|pvm\s*\d|pvm suma|pvm:|bendra suma|apmoketi|moketi|suma su pvm|suma zodziais|grand total|net total)/;
 
 function cellsByColumn(row, cols) {
   const out = {};
@@ -399,6 +422,7 @@ function cellsByColumn(row, cols) {
   // Text (left-aligned) goes by its left edge: a column starts at its header's left edge.
   const bounds = cols.map((c, i) => ({key: c.key, from: i === 0 ? -1 : c.x0 - 0.012, to: i === cols.length - 1 ? 2 : cols[i + 1].x0 - 0.012}));
   const byLeft = (x) => (bounds.find((bb) => x >= bb.from && x < bb.to) || bounds[bounds.length - 1]).key;
+  const hasDescription = cols.some((c) => c.key === 'description');
   const underHeader = (bbox) => {
     let key = null, best = 0;
     for (const c of cols) { const o = Math.min(bbox[2], c.x1) - Math.max(bbox[0], c.x0); if (o > best) { best = o; key = c.key; } }
@@ -407,7 +431,10 @@ function cellsByColumn(row, cols) {
   for (const tok of rowTokens(row, underHeader)) {
     // Amounts are usually right-aligned or centred under their header and may be wider than it ("1 092,00" under
     // "Suma"): the header they overlap most is their column. With no overlap (left header, right-aligned value) – left edge.
-    const key = (NUM_TOKEN_RE.test(tok.text) && underHeader(tok.bbox)) || byLeft(tok.bbox[0]);
+    let key = (NUM_TOKEN_RE.test(tok.text) && underHeader(tok.bbox)) || byLeft(tok.bbox[0]);
+    // The row-number column holds a number (or what OCR made of "1": "I", "Į", "l"). A word there is the start of a
+    // left-aligned description under a centred header ("Mišinys …" under "   Prekės pavadinimas   ").
+    if (key === 'no' && hasDescription && !/^\d{1,4}[.)]?$/.test(tok.text) && !/^[IĮl!|]{1,2}[.)]?$/.test(tok.text)) key = 'description';
     const cur = out[key];
     if (cur) { cur.text += ' ' + tok.text; cur.seg.words.push(...tok.words); cur.seg.bbox = [Math.min(cur.seg.bbox[0], tok.bbox[0]), Math.min(cur.seg.bbox[1], tok.bbox[1]), Math.max(cur.seg.bbox[2], tok.bbox[2]), Math.max(cur.seg.bbox[3], tok.bbox[3])]; }
     else out[key] = {text: tok.text, seg: {text: tok.text, words: [...tok.words], bbox: [...tok.bbox]}};
@@ -442,17 +469,25 @@ function rowTokens(row, underHeader = () => null) {
 
 function parseLines(doc) {
   const lines = [];
-  let cols = null, inTable = false, ended = false, tableFound = false;
+  let cols = null, inTable = false, ended = false, tableFound = false, lastBottom = null;
   const notes = [];
   for (const page of doc.pages) {
+    lastBottom = null;
     for (let i = 0; i < page.rows.length; i++) {
       const row = page.rows[i];
       const f = fold(row.text).trim();
       const hdr = isHeaderRow(row);
-      if (hdr) { cols = hdr; inTable = true; ended = false; tableFound = true; continue; }
+      if (hdr) { cols = hdr; inTable = true; ended = false; tableFound = true; lastBottom = row.bbox ? row.bbox[3] : null; continue; }
       if (!inTable || ended) continue;
       if (TOTAL_RE.test(f.replace(/^[^a-z]*/, ''))) { ended = true; continue; }
-      if (/^\(?tesinys\)?$|^perkelta|^puslapis|^psl\.?\s*\d+\s*(?:is|iš|\/)\s*\d+$|^\d+\s*\/\s*\d+$/.test(f)) continue; // page footers
+      if (/^\(?tesinys\b|^perkelta|^puslapis|^psl\.?\s*\d+\s*(?:is|iš|\/)\s*\d+$|^\d+\s*\/\s*\d+$/.test(f)) continue; // page footers
+      // The totals box under the table sits to the right of the description column ("Nuolaida 51,48",
+      // "Apmokestinama suma …"): a row that starts there with a word is not an invoice line.
+      const desc = cols.find((c) => c.key === 'description');
+      const first = (row.segments?.[0]?.words || row.words || [])[0];
+      if (desc && desc.x1 !== undefined && first?.bbox && first.bbox[0] > desc.x1 + 0.02 && /^[a-z]{5,}/.test(fold(first.text))) { ended = true; continue; }
+      // A row far below the last table row (a page footer such as "sask 260908") does not continue a description.
+      const farBelow = lastBottom !== null && row.bbox && row.bbox[1] - lastBottom > 0.035;
       const cells = cellsByColumn(row, cols);
       const num = (k) => {
         if (!cells[k]) return null;
@@ -465,15 +500,24 @@ function parseLines(doc) {
         if (!cells.unit) cells.unit = {text: m[2], seg: cells[k].seg};
         return parseAmount(m[1]);
       };
+      // OCR reads a lone "1" in a table cell as "I", "l" or "|". It is taken as 1 only when the row's own arithmetic
+      // agrees (price × 1 = amount); otherwise the quantity stays empty for the reviewer.
+      let qtyFromOcr = false;
+      if (cells.quantity && /^[IĮl!|]$/.test(cells.quantity.text.trim()) && page.method === 'ocr') {
+        const price = num('unitPrice'), amount = num('net') ?? num('gross');
+        if (price !== null && amount !== null && money.eq(money.norm(price), money.norm(amount))) { cells.quantity = {...cells.quantity, text: '1'}; qtyFromOcr = true; }
+      }
       const hasNumbers = ['quantity', 'unitPrice', 'net', 'gross'].some((k) => num(k) !== null);
       if (!hasNumbers) {
         // Header continuation (directly after header) or wrapped description.
-        if (lines.length && cells.description && !/\d{2,}[.,]\d{2}/.test(row.text)) {
+        const more = [cells.no?.text, cells.description?.text].filter(Boolean).join(' ').trim();
+        if (lines.length && more && !farBelow && !/\d{2,}[.,]\d{2}(?!\d|\/)/.test(row.text)) {
           const last = lines[lines.length - 1];
-          if (last.page === page.page) { last.description.value += ' ' + cells.description.text.trim(); last.description.continued = true; }
+          if (last.page === page.page) { last.description.value = `${last.description.value || ''} ${more}`.trim(); last.description.continued = true; if (row.bbox) lastBottom = row.bbox[3]; }
         }
         continue;
       }
+      if (row.bbox) lastBottom = row.bbox[3];
       const src = (k) => (cells[k] ? srcOf(page, row, cells[k].seg) : srcOf(page, row));
       const fnum = (k) => { const v = num(k); return v === null ? missing('Stulpelyje nėra reikšmės.') : field(v, src(k)); };
       let discount = missing('Nuolaida nenurodyta.');
@@ -488,7 +532,7 @@ function parseLines(doc) {
         page: page.page,
         description: cells.description ? field(cells.description.text.trim(), src('description')) : missing('Aprašymas nerastas.'),
         sku: cells.sku ? field(cells.sku.text.trim(), src('sku')) : missing('Kodas nenurodytas.'),
-        quantity: fnum('quantity'),
+        quantity: qtyFromOcr ? {...fnum('quantity'), status: 'ok', reason: undefined, providerScore: undefined, derived: 'Kiekis atpažintas kaip „I“ – laikoma 1, nes kaina × 1 sutampa su eilutės suma.'} : fnum('quantity'),
         unit: cells.unit ? field(cells.unit.text.trim(), src('unit')) : missing('Mato vienetas nenurodytas.'),
         unitPrice: fnum('unitPrice'),
         discount,
@@ -498,6 +542,13 @@ function parseLines(doc) {
         gross: fnum('gross'),
         rowSource: srcOf(page, row),
       };
+      // Quantity × price = amount, as printed: the three numbers confirm each other, so a low OCR score on one of
+      // them is no longer a reason to stop the reviewer.
+      if (isNum(line.quantity.value) && isNum(line.unitPrice.value) && isNum(line.net.value) && line.discount.status === 'missing') {
+        let agrees = false;
+        try { agrees = toUnits(money.sub(money.lineNet(line.quantity.value, line.unitPrice.value), line.net.value)) ** 2n <= 1n; } catch { /* more than 4 decimals */ }
+        if (agrees) for (const k of ['quantity', 'unitPrice', 'net']) if (line[k].status === 'uncertain' && line[k].providerScore) line[k] = {...line[k], status: 'ok', reason: undefined, confirmedBy: 'Kiekis × kaina sutampa su eilutės suma.'};
+      }
       // SKU embedded in description (e.g. "SKU-1001").
       if (line.sku.status === 'missing' && line.description.value) {
         const m = /\b(SKU[-\s]?[A-Z0-9-]+)\b/i.exec(line.description.value);
@@ -572,6 +623,13 @@ function parseTotals(doc) {
     }
     const VAT = /^(pvm suma|pvm:|pvm$|vat:|vat amount|viso pvm)/;
     const GROSS = /^(is viso su pvm|viso su pvm|suma su pvm|bendra suma|is viso moketi|moketi|apmoketi|grand total|total|is viso|viso)\b/;
+    // "Nuolaida 51,48" in the totals box: a discount on the whole document, taken off the sum of the lines.
+    const DISCOUNT = /^(nuolaida|discount|is viso nuolaida|bendra nuolaida)\b/;
+    if (DISCOUNT.test(lf) && !/%/.test(lf) && (row.segments || []).length <= 3) {
+      const a = lastAmount(row, DISCOUNT);
+      if (a && a.value !== null && !money.isZero(a.value)) t.discount = field(money.abs(a.value), srcOf(page, row, a.seg));
+      continue;
+    }
     if (NET.test(lf)) put('net', NET);
     else if ((m = RATE.exec(lf))) {
       const a = lastAmount(row, RATE);
@@ -607,11 +665,19 @@ function parseTotals(doc) {
     const net = plainTotals.find((x) => !money.eq(x.value, t.gross.value) && money.cmp(x.value, t.gross.value) < 0);
     if (net) t.net = {...field(net.value, net.src), derived: '„Iš viso“ prieš PVM eilutę – suma be PVM.'};
   }
+  // Net + VAT = total, as printed: the three amounts confirm each other despite a low OCR score.
+  const confirmTotals = () => {
+    if (![t.net, t.vat, t.gross].every((x) => isNum(x.value))) return;
+    if (!money.eq(money.add(t.net.value, t.vat.value), t.gross.value)) return;
+    for (const k of ['net', 'vat', 'gross']) if (t[k].status === 'uncertain' && t[k].providerScore) t[k] = {...t[k], status: 'ok', reason: undefined, confirmedBy: 'Suma be PVM + PVM sutampa su bendra suma.'};
+    if (t.vatByRate.length === 1 && t.vatByRate[0].status === 'uncertain' && t.vatByRate[0].providerScore && isNum(t.vatByRate[0].value) && money.eq(t.vatByRate[0].value, t.vat.value)) t.vatByRate[0] = {...t.vatByRate[0], status: 'ok', reason: undefined, confirmedBy: 'Suma be PVM + PVM sutampa su bendra suma.'};
+  };
   if (t.vat.status === 'missing' && t.vatByRate.length) {
     const ok = t.vatByRate.every((r) => r.value !== null);
     if (ok) t.vat = {value: money.sum(t.vatByRate.map((r) => r.value)), status: t.vatByRate.some((r) => r.status !== 'ok') ? 'uncertain' : 'ok', source: t.vatByRate[0].source, derived: 'Sudėta iš PVM eilučių pagal tarifus.', reason: t.vatByRate.find((r) => r.reason)?.reason};
     else t.vat = {value: null, status: 'uncertain', source: t.vatByRate.find((r) => r.value === null).source, reason: t.vatByRate.find((r) => r.value === null).reason};
   }
+  confirmTotals();
   return t;
 }
 

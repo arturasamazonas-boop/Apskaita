@@ -14,7 +14,9 @@ export async function render(main, [docId], state) {
       processing_status: pr.status === 'approved' ? 'posted' : pr.blocking ? 'needs_review' : 'ready'};
   } else doc = await get(`/api/documents/${docId}`);
   const openP = doc.proposals.find((p) => p.status === 'open') || doc.proposals[0];
-  const [accounts, taxCodes] = await Promise.all([get('/api/accounts'), get('/api/tax-codes')]);
+  const [accounts, taxCodes, productList] = await Promise.all([get('/api/accounts'), get('/api/tax-codes'), get('/api/products?limit=500').catch(() => ({items: []}))]);
+  const products = (productList.items || productList || []).filter((x) => x.active !== false);
+  const inventoryAccount = accounts.find((a) => a.system_role === 'inventory' && a.active)?.code || '';
   if (!openP) {
     clear(main, pageHeader(doc.title || `Dokumentas #${doc.id}`), badge(STATUS, doc.processing_status),
       h('p', null, doc.processing_error || (['uploaded', 'processing'].includes(doc.processing_status) ? 'Dokumentas atpažįstamas – puslapis atsinaujins.' : 'Pasiūlymo nėra.')),
@@ -166,20 +168,46 @@ export async function render(main, [docId], state) {
         return h('td', {'data-path': path, class: pr && !pr.corrected && ['uncertain', 'conflict'].includes(pr.status) ? 'cell-warn' : null}, el);
       };
       const s = l.suggestion || {};
+      // Product card of the line: an existing card, or a new one made from the line when the document is approved.
+      const prodSel = select([['', '—'], ['__new', '＋ nauja kortelė'], ...products.map((x) => [String(x.id), `${x.sku ? x.sku + ' ' : ''}${x.name}`])], l.productId ? String(l.productId) : l.newProduct ? '__new' : '', {disabled: !editable, class: 'w-prod', 'aria-label': `Prekės kortelė (${i + 1} eil.)`});
+      prodSel.addEventListener('change', () => { setProduct(l, prodSel.value); markDirty(); drawForm(p.validation); });
       return [h('tr', null,
-        h('td', null, String(i + 1)), cell('description', {label: 'Aprašymas', cls: 'w-desc'}), cell('quantity', {label: 'Kiekis', cls: 'w-num', num: true}), cell('unit', {label: 'Mato vnt.', cls: 'w-unit'}),
+        h('td', null, String(i + 1)), cell('description', {label: 'Aprašymas', cls: 'w-desc'}), h('td', {'data-path': `lines.${i}.productId`}, prodSel), cell('quantity', {label: 'Kiekis', cls: 'w-num', num: true}), cell('unit', {label: 'Mato vnt.', cls: 'w-unit'}),
         cell('unitPrice', {label: 'Kaina', cls: 'w-num', num: true}), cell('discount', {label: 'Nuolaida', cls: 'w-num', num: true}), cell('sourceNet', {label: 'Suma dokumente', cls: 'w-num', num: true}),
         cell('vatRate', {label: 'PVM %', cls: 'w-unit', num: true}), cell('taxCode', {label: 'PVM kodas', options: taxOptions}),
         cell('accountCode', {label: 'Sąskaita', options: accOptions}), cell('lineType', {label: 'Tipas', options: [['', '—'], ...Object.entries(LINE_TYPE)]}),
         cell('vatTreatment', {label: 'PVM atskaita', options: [['', '—'], ...Object.entries(VAT_T)]}),
         h('td', null, editable ? h('button', {class: 'btn-icon', 'aria-label': `Pašalinti ${i + 1} eilutę`, onclick: () => { model.lines.splice(i, 1); markDirty(); drawForm(p.validation); }}, '×') : null)),
-      h('tr', {class: 'line-note'}, h('td'), h('td', {colspan: 12}, h('small', null, `Pasiūlymo šaltinis: ${{rule: 'patvirtinta taisyklė', product: 'prekės kortelė', keyword: 'raktažodžiai', history: 'ankstesnės kontrahento sąskaitos', llm: 'kalbos modelis', manual: 'naudotojas', default: 'numatyta', store: 'parduotuvė', original: 'originali sąskaita', none: 'nėra'}[s.source] || '—'}. ${s.explanation || ''} ${s.vatExplanation ? `PVM: ${s.vatExplanation}` : ''}`),
+      h('tr', {class: 'line-note'}, h('td'), h('td', {colspan: 13}, h('small', null, `Pasiūlymo šaltinis: ${{rule: 'patvirtinta taisyklė', product: 'prekės kortelė', keyword: 'raktažodžiai', history: 'ankstesnės kontrahento sąskaitos', llm: 'kalbos modelis', manual: 'naudotojas', default: 'numatyta', store: 'parduotuvė', original: 'originali sąskaita', none: 'nėra'}[s.source] || '—'}. ${s.explanation || ''} ${s.vatExplanation ? `PVM: ${s.vatExplanation}` : ''}`),
         can(state.user, 'rules') && model.register && l.accountCode ? h('button', {class: 'link small', onclick: () => ruleDialog(i)}, ' Sukurti taisyklę iš šios eilutės') : null))];
     });
     return h('div', null, h('div', {class: 'table-wrap'}, h('table', {class: 'grid lines'},
-      h('thead', null, h('tr', null, ['#', 'Aprašymas', 'Kiekis', 'Vnt.', 'Kaina be PVM', 'Nuolaida', 'Suma dok.', 'PVM %', 'PVM kodas', 'Sąskaita', 'Tipas', 'PVM atskaita', ''].map((t) => h('th', {scope: 'col'}, t)))),
+      h('thead', null, h('tr', null, ['#', 'Aprašymas', 'Prekės kortelė', 'Kiekis', 'Vnt.', 'Kaina be PVM', 'Nuolaida', 'Suma dok.', 'PVM %', 'PVM kodas', 'Sąskaita', 'Tipas', 'PVM atskaita', ''].map((t) => h('th', {scope: 'col'}, t)))),
       h('tbody', null, rows.flat()))),
+    editable && model.register === 'purchase' && model.lines.some((l) => !l.productId && !l.newProduct && !['service', 'asset', 'prepaid'].includes(l.lineType)) ? h('button', {class: 'btn btn-small', title: 'Visoms eilutėms, kurios nėra paslaugos ar turtas: tipas „Atsargos“, atsargų sąskaita ir nauja prekės kortelė (arba esama kortelė tokiu pačiu pavadinimu). Taip prekės patenka į likučius, o pardavus registruojama jų savikaina.', onclick: () => {
+      for (const l of model.lines) if (!l.productId && !l.newProduct && !['service', 'asset', 'prepaid'].includes(l.lineType)) setProduct(l, '__new');
+      markDirty(); drawForm(p.validation); toast('Eilutės pažymėtos kaip prekės į atsargas su prekių kortelėmis – peržiūrėkite ir išsaugokite.', 'info');
+    }}, 'Visos prekės – į atsargas su kortelėmis') : null, ' ',
     editable ? h('button', {class: 'btn btn-small', onclick: () => { model.lines.push({description: '', quantity: '1', unit: 'vnt.', unitPrice: '', discount: '0', sourceNet: '', vatRate: '21', taxCode: '', accountCode: '', lineType: '', vatTreatment: '', userClassified: false}); markDirty(); drawForm(p.validation); }}, '+ Pridėti eilutę') : null);
+  }
+
+  /** Link a line to a product card ('' – none, '__new' – a card made on approval) and book it as that card says. */
+  function setProduct(l, value) {
+    const card = products.find((x) => String(x.id) === value);
+    l.productId = card ? String(card.id) : null;
+    l.newProduct = value === '__new';
+    if (!card && !l.newProduct) return;
+    const goods = card ? card.kind !== 'service' : !['service', 'revenue_services'].includes(l.lineType);
+    if (model.register === 'purchase') {
+      l.lineType = goods ? 'inventory' : 'service';
+      const acc = card?.expense_account || (goods ? inventoryAccount : '');
+      if (acc) l.accountCode = acc;
+    } else if (model.register === 'sales') {
+      l.lineType = goods ? 'revenue_goods' : 'revenue_services';
+      if (card?.revenue_account) l.accountCode = card.revenue_account;
+    }
+    if (l.accountCode) { l.userClassified = true; l.suggestion = {source: 'manual', explanation: card ? `Prekės kortelė ${card.sku ? card.sku + ' ' : ''}„${card.name}“.` : 'Nauja prekės kortelė bus sukurta patvirtinus.'}; }
+    if (card && !l.unit && card.unit) l.unit = card.unit;
   }
 
   async function ruleDialog(i) {
@@ -260,6 +288,7 @@ export async function render(main, [docId], state) {
     if (r) {
       toast(r.alreadyApproved ? 'Jau buvo patvirtinta.' : `Patvirtinta ir užregistruota${r.number ? ` (${r.number})` : ''}.`, 'ok');
       // Cost of sales that may need a look: sold more than was in stock (a purchase not entered yet), or no cost known.
+      if (r.productsLinked) toast(`Sukurta arba susieta prekių kortelių: ${r.productsLinked}.`, 'info');
       if (r.cogsShort?.length) toast(`Parduota daugiau, nei buvo atsargose (${r.cogsShort.join(', ')}): savikaina paskaičiuota pagal paskutinę žinomą kainą. Įvedus trūkstamą pirkimo sąskaitą savikaina bus patikslinta automatiškai.`, 'error');
       if (r.cogsCardPrice?.length) toast(`Savikaina pagal prekės kortelės pirkimo kainą (pirkimų nerasta): ${r.cogsCardPrice.join(', ')}.`, 'info');
       if (r.cogsMissing?.length) toast(`Savikaina nežinoma (nėra pirkimų ir kortelės kainos): ${r.cogsMissing.join(', ')} – kol kas užregistruota 0; įvedus pirkimą savikaina bus patikslinta automatiškai.`, 'error');
