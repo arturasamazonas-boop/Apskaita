@@ -5,13 +5,13 @@ export async function render(main) {
   const grid = h('div', {class: 'cards'});
   const load = async () => {
     const d = await get(`/api/dashboard?from=${from.value}&to=${to.value}`);
-    clear(grid, d.cards.map((c) => h('a', {class: 'stat', href: c.link},
+    clear(grid, d.cards.map((c) => h('a', {class: 'stat', href: c.link, title: c.definition},
       h('span', {class: 'stat-title'}, c.title),
       h('strong', {class: 'stat-value'}, c.unit === 'EUR' ? eur(c.value) : c.value),
-      h('span', {class: 'stat-def'}, c.definition))));
+      h('span', {class: 'stat-def'}, c.note ?? c.definition))));
   };
   from.onchange = load; to.onchange = load;
   clear(main, pageHeader('Apžvalga'), h('div', {class: 'filters'}, field('Laikotarpis nuo', from), field('iki', to),
-    h('p', {class: 'hint'}, 'Pardavimų ir mokėjimų kortelės rodo pasirinktą laikotarpį; skolos ir eilės – šiandienos būklę.')), grid);
+    h('p', {class: 'hint'}, 'Pardavimai ir mokėjimai – už laikotarpį, kita – šiandien.')), grid);
   await load();
 }
