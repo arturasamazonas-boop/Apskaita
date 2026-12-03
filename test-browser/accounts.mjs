@@ -1,0 +1,166 @@
+// Browser test (Chromium via Playwright) of accounts: registration and sign-in with a 6-digit e-mail code, staying
+// signed in, a first and a second company, moving between companies from the top bar, inviting a member, sign-out.
+// Run: node test-browser/accounts.mjs [screenshot dir]
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import pg from 'pg';
+import {chromium} from 'playwright';
+import {loadConfig, ROOT} from '../src/config.mjs';
+import {createPool} from '../src/db.mjs';
+import {createAccounts} from '../src/accounts/accounts.mjs';
+import {TEST_DB} from '../test/helpers.mjs';
+
+const shots = process.argv[2] || process.env.SCREENSHOT_DIR || path.join(ROOT, 'var', 'screenshots');
+await fs.mkdir(shots, {recursive: true});
+const mainDb = new URL(TEST_DB).pathname.slice(1);
+const dropDbs = async () => { const c = new pg.Client({connectionString: TEST_DB}); await c.connect(); try { for (const r of (await c.query(`SELECT datname FROM pg_database WHERE datname ~ $1`, [`^${mainDb}_(accounts|c[0-9]+)$`])).rows) await c.query(`DROP DATABASE IF EXISTS "${r.datname}" WITH (FORCE)`); } finally { await c.end(); } };
+{ const a = createPool(TEST_DB); await a.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;'); await a.end(); }
+await dropDbs();
+const storageDir = await fs.mkdtemp(path.join(os.tmpdir(), 'apskaita-accb-'));
+const mails = [];
+const config = {...loadConfig({NODE_ENV: 'test', DATABASE_URL: TEST_DB, STORAGE_DIR: storageDir, STORAGE_BACKEND: 'postgres', ACCOUNTS: 'true', TENANTS: ''}), fxUrl: '', accountsKeepCodes: true};
+const acc = await createAccounts(config, {log: {info() {}, warn() {}, error: console.error}, env: {}, mailer: async (m) => { mails.push(m); }});
+const server = http.createServer(acc.handle); await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const base = `http://127.0.0.1:${server.address().port}`;
+const browser = await chromium.launch(process.env.PW_CHROMIUM ? {executablePath: process.env.PW_CHROMIUM} : {});
+const errors = [], results = [];
+const step = async (name, fn) => { const t0 = Date.now(); await fn(); results.push(`✓ ${name} (${Date.now() - t0} ms)`); };
+const codeFor = (email) => acc.sentCodes.filter((x) => x.email === email).at(-1).code;
+// The first-run wizard of a new company is not what is tested here.
+const skipWizard = async () => { for (const e of acc.apps.values()) await (await e.promise).app.pool.query('UPDATE company_settings SET onboarding_done=true WHERE id=1'); };
+try {
+  const ctx = await browser.newContext({viewport: {width: 1400, height: 900}, locale: 'lt-LT'});
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+
+  await step('registration: e-mail, 6-digit code from the letter, signed in', async () => {
+    await page.goto(base + '/');
+    await page.getByRole('heading', {name: 'Apskaita'}).waitFor();
+    await page.screenshot({path: path.join(shots, '40-prisijungimas.png')});
+    await page.getByLabel('El. paštas').fill('arturas@test.lt');
+    await page.getByRole('button', {name: 'Gauti kodą'}).click();
+    await page.getByRole('heading', {name: 'Įveskite kodą'}).waitFor();
+    assert.match(mails.at(-1).subject, /prisijungimo kodas \d{6}$/);
+    await page.screenshot({path: path.join(shots, '41-kodas.png')});
+    // A wrong code first: the message says how many attempts are left.
+    const code = codeFor('arturas@test.lt');
+    await page.getByLabel('6 skaitmenų kodas').fill(code === '123456' ? '654321' : '123456');
+    await page.getByText('Liko bandymų: 4').waitFor();
+    await page.getByLabel('6 skaitmenų kodas').fill(code);   // entering the sixth digit signs in
+    await page.getByRole('heading', {name: 'Jūsų įmonės'}).waitFor();
+    await page.getByText('Sveiki prisijungę!').waitFor();
+    await page.getByLabel('Jūsų vardas').fill('Artūras');
+    await page.getByRole('button', {name: 'Išsaugoti'}).click();
+    await page.getByText('Artūras · arturas@test.lt').waitFor();
+  });
+
+  await step('first company: created and opened; a second one from the top bar', async () => {
+    await page.getByLabel('Naujos įmonės pavadinimas').fill('UAB Pirmoji');
+    await page.getByRole('button', {name: 'Sukurti ir atidaryti'}).click();
+    await page.waitForURL(/\/c\/pirmoji\//);
+    await skipWizard(); await page.reload();
+    await page.getByRole('heading', {name: 'Apžvalga'}).waitFor();
+    await page.getByLabel('Įmonė', {exact: true}).selectOption({label: 'Tvarkyti įmones…'});
+    await page.waitForURL(/\/#imones$/);
+    await page.getByRole('button', {name: '+ Nauja įmonė'}).click();
+    await page.getByLabel('Naujos įmonės pavadinimas').fill('MB Antroji');
+    await page.getByRole('button', {name: 'Sukurti ir atidaryti'}).click();
+    await page.waitForURL(/\/c\/antroji\//);
+    await skipWizard(); await page.reload();
+    await page.getByRole('heading', {name: 'Apžvalga'}).waitFor();
+  });
+
+  await step('moving between companies: one click in the top bar, on the same section; data stay apart', async () => {
+    await page.goto(`${base}/c/antroji/#/pardavimai`);
+    const sw = page.getByLabel('Įmonė', {exact: true});
+    await sw.locator('option', {hasText: 'UAB Pirmoji'}).waitFor({state: 'attached'});
+    assert.equal(await sw.evaluate((el) => el.selectedOptions[0].textContent), 'MB Antroji');
+    // A product in the second company only.
+    const csrf = await page.evaluate(async () => (await (await fetch('/api/account/me')).json()).csrf);
+    const made = await page.evaluate(async (t) => (await fetch('/c/antroji/api/products', {method: 'POST', headers: {'content-type': 'application/json', 'x-csrf-token': t}, body: JSON.stringify({name: 'Antrosios prekė', kind: 'goods'})})).status, csrf);
+    assert.equal(made, 200);
+    await page.screenshot({path: path.join(shots, '42-imoniu-perjungimas.png')});
+    await sw.selectOption({label: 'UAB Pirmoji'});
+    await page.waitForURL(/\/c\/pirmoji\/#\/pardavimai$/);
+    await page.getByRole('heading', {name: 'Pardavimai'}).waitFor();
+    const count = async (slug) => page.evaluate(async (s) => (await (await fetch(`/c/${s}/api/products`)).json()).items.length, slug);
+    assert.deepEqual([await count('pirmoji'), await count('antroji')], [0, 1]);
+    await page.getByLabel('Įmonė', {exact: true}).locator('option', {hasText: 'MB Antroji'}).waitFor({state: 'attached'});
+    await page.getByLabel('Įmonė', {exact: true}).selectOption({label: 'MB Antroji'});
+    await page.waitForURL(/\/c\/antroji\/#\/pardavimai$/);
+  });
+
+  await step('staying signed in: the site opens the default company, which the person chooses; members are in the list', async () => {
+    await page.goto(base + '/');
+    await page.waitForURL(/\/c\/pirmoji\//);   // the first one until another is chosen
+    await page.getByLabel('Įmonė', {exact: true}).locator('option', {hasText: 'Tvarkyti'}).waitFor({state: 'attached'});
+    await page.getByLabel('Įmonė', {exact: true}).selectOption({label: 'Tvarkyti įmones…'});
+    await page.getByRole('heading', {name: 'Jūsų įmonės'}).waitFor();
+    assert.equal(await page.locator('.company-card').count(), 2);
+    await page.locator('.company-card', {hasText: 'UAB Pirmoji'}).getByText('Numatytoji', {exact: true}).waitFor();
+    await page.screenshot({path: path.join(shots, '43-imoniu-sarasas.png')});
+    await page.locator('.company-card', {hasText: 'MB Antroji'}).getByRole('button', {name: 'Padaryti numatytąja'}).click();
+    await page.locator('.company-card', {hasText: 'MB Antroji'}).getByText('Numatytoji', {exact: true}).waitFor();
+    await page.goto(base + '/');
+    await page.waitForURL(/\/c\/antroji\//);
+    await page.goto(base + '/#imones');
+    await page.getByRole('heading', {name: 'Jūsų įmonės'}).waitFor();
+    await page.locator('.company-card', {hasText: 'UAB Pirmoji'}).getByRole('button', {name: 'Nariai ir nustatymai'}).click();
+    const dlg = page.getByRole('dialog');
+    await dlg.getByText('tai jūs').waitFor();
+    await dlg.getByLabel('El. paštas').fill('buhaltere@test.lt');
+    await dlg.getByRole('button', {name: 'Pakviesti'}).click();
+    await dlg.getByText('Pakviesti, dar neprisijungę').waitFor();
+    assert.match(mails.at(-1).subject, /kvietimas į įmonę „UAB Pirmoji“/);
+    await page.screenshot({path: path.join(shots, '44-nariai.png')});
+    await dlg.getByRole('button', {name: 'Uždaryti'}).click();
+  });
+
+  await step('the invited person signs in with her own code and sees only that company, as an accountant', async () => {
+    const other = await (await browser.newContext({locale: 'lt-LT'})).newPage();
+    await other.goto(base + '/');
+    await other.getByLabel('El. paštas').fill('buhaltere@test.lt');
+    await other.getByRole('button', {name: 'Gauti kodą'}).click();
+    await other.getByRole('heading', {name: 'Įveskite kodą'}).waitFor();
+    await other.getByLabel('6 skaitmenų kodas').fill(codeFor('buhaltere@test.lt'));
+    await other.waitForURL(/\/c\/pirmoji\//);   // straight into her only company
+    await other.getByRole('heading', {name: 'Apžvalga'}).waitFor();
+    await other.goto(base + '/#imones');
+    await other.getByRole('heading', {name: 'Jūsų įmonės'}).waitFor();
+    assert.equal(await other.locator('.company-card').count(), 1);
+    await other.locator('.company-card').getByText('Buhalteris').waitFor();
+    assert.equal(await other.locator('.company-card').getByRole('button', {name: 'Nariai ir nustatymai'}).count(), 0);
+    await other.goto(`${base}/c/antroji/`);
+    await other.waitForURL(/\/#imones$/);   // not her company: back to her list
+  });
+
+  await step('sign-out from inside a company leads to the sign-in page; the company no longer opens', async () => {
+    await page.goto(`${base}/c/pirmoji/`);
+    await page.getByRole('button', {name: 'Atsijungti'}).click();
+    await page.getByRole('button', {name: 'Gauti kodą'}).waitFor();
+    await page.goto(`${base}/c/pirmoji/#/pardavimai`);
+    await page.waitForURL(/\/\?next=/);
+    await page.getByRole('button', {name: 'Gauti kodą'}).waitFor();
+    // Signing in again returns to the page that was asked for.
+    await new Promise((r) => setTimeout(r, 100));
+    await acc.pool.query(`UPDATE login_codes SET created_at = created_at - interval '2 minutes' WHERE email='arturas@test.lt'`);
+    await page.getByLabel('El. paštas').fill('arturas@test.lt');
+    await page.getByRole('button', {name: 'Gauti kodą'}).click();
+    await page.getByRole('heading', {name: 'Įveskite kodą'}).waitFor();
+    await page.getByLabel('6 skaitmenų kodas').fill(codeFor('arturas@test.lt'));
+    await page.waitForURL(/\/c\/pirmoji\/#\/pardavimai$/);
+    await page.getByRole('heading', {name: 'Pardavimai'}).waitFor();
+  });
+
+  assert.deepEqual(errors, [], `browser errors:\n${errors.join('\n')}`);
+  console.log(results.join('\n'));
+  console.log(`Accounts browser test passed. Screenshots: ${shots}`);
+} catch (e) {
+  console.log(results.join('\n'));
+  for (const c of browser.contexts()) await c.pages().at(-1)?.screenshot({path: path.join(shots, `zz-failure-${browser.contexts().indexOf(c)}.png`)}).catch(() => {});
+  console.error('FAILED:', e.message, '\nerrors:', errors.join('\n'));
+  process.exitCode = 1;
+} finally { await browser.close(); server.close(); await acc.close(); await dropDbs(); await fs.rm(storageDir, {recursive: true, force: true}); }

@@ -47,6 +47,12 @@ services:
         sync: false
       - key: OPEN_ACCESS
         value: "true"
+      # Sign-in by a 6-digit e-mail code and several companies per person (docs/ACCOUNTS.md). Needs EMAIL_* below.
+      # Set ACCOUNTS=true and ACCOUNT_ENVIRONMENTS in the Render dashboard when ready; OPEN_ACCESS is then ignored.
+      - key: ACCOUNTS
+        sync: false
+      - key: ACCOUNT_ENVIRONMENTS
+        sync: false
       # Optional: sending invoices by e-mail (resend or brevo). Leave empty to use the user's own e-mail program.
       - key: EMAIL_PROVIDER
         sync: false

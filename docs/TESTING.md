@@ -21,6 +21,7 @@ All tests run against a real PostgreSQL 16 database. They drop and recreate the 
 | `node test-browser/calendar-recurring.mjs [dir]` | Tax calendar from the menu (marking i.SAF as filed with a number), a recurring invoice template created from the Sales tab and its drafts, the cost-of-sales calculation from stock movements (3 × 6,00 = 18,00) and vacation pay by VDU in a payroll sheet |
 | `node test-browser/open-access.mjs` | With `OPEN_ACCESS=true` the app opens without the login form |
 | `node test-browser/corrections.mjs [dir]` | Product cards for purchase lines on the review screen and their creation on approval; the cost of the sale in Didžioji knyga; a ledger entry added, changed and deleted there; a sales invoice corrected on the invoice itself and then deleted; pay-outs per employee on the payroll sheet and their effect on GPM313 |
+| `node test-browser/accounts.mjs [dir]` | Accounts: registration with a 6-digit e-mail code (a wrong code first), a first and a second company, moving between them with the drop-down in the top bar on the same section, staying signed in and landing in the default company (which the person chooses), inviting a member who then sees only that company, sign-out and return to the page asked for |
 | `npm run perf` | 10,000-document timings ([PERFORMANCE.md](PERFORMANCE.md)) |
 
 ## Acceptance scenarios → tests
@@ -193,5 +194,7 @@ See [FX.md](FX.md#tests).
 | `38-ledger-edit-delete` | A manual entry edited and deleted in place with the old content in the audit log; reversal pairs; an entry made from a document re-booked after confirmation and never deleted; raw changes, locked periods and unbalanced results refused by the database. |
 | `39-invoice-edit-delete` | A goods invoice corrected on the same invoice and entry (quantity, buyer, cost, stock); deletion with the number given back or a gap reported; annulled, paid and credited invoices; a deleted purchase back in the inbox; locked period. |
 | `40-payroll-payments` | Pay-outs per employee booked D 4480 / K bank, limits and removal; GPM313 by pay-out dates (advance after the 15th, the rest next month), the two months adding up to the sheet. |
+
+`41-accounts` covers accounts (`ACCOUNTS=true`): codes (hash only, expiry, attempts, limits, one use), the 90-day sliding session and CSRF, several companies with separate databases, isolation between people, invitations and roles, renaming, archiving and the environments that existed before.
 
 `28-demo-environment` builds a year of demo data up to yesterday, so its figures move with the calendar; its profit bound is a range check, not an exact amount.

@@ -53,9 +53,8 @@ export function translateDbError(e) {
   return e;
 }
 
-export async function migrate(pool, log = () => {}) {
+export async function migrate(pool, log = () => {}, {dir = path.join(ROOT, 'migrations')} = {}) {
   await pool.query(`CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`);
-  const dir = path.join(ROOT, 'migrations');
   const files = (await fs.readdir(dir)).filter((f) => f.endsWith('.sql')).sort();
   const client = await pool.connect();
   try {

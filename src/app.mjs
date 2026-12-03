@@ -3,7 +3,8 @@ import path from 'node:path';
 import {ROOT} from './config.mjs';
 import {createPool, migrate, AppError, translateDbError} from './db.mjs';
 import {createStorage} from './vault/storage.mjs';
-import {createAuth} from './auth/auth.mjs';
+import crypto from 'node:crypto';
+import {createAuth, publicUser, hashPassword} from './auth/auth.mjs';
 import {createRouter, parseCookies, send, serveStatic, sameOrigin} from './http.mjs';
 import {createWorker} from './jobs.mjs';
 import {processInvoiceDocument, extractText} from './invoices/service.mjs';
@@ -52,16 +53,34 @@ export async function createApp(config, {pool: givenPool, log = console} = {}) {
   const worker = createWorker({pool, handlers, onDead, log, concurrency: config.jobConcurrency || 2, staleMinutes: config.jobStaleMinutes || 15});
   deps.worker = worker;
 
+  // With accounts (ACCOUNTS=true) the account layer says who the user is and what role they have in this company
+  // (req.accountUser – a property set by src/accounts/accounts.mjs, never taken from the request itself). The user is
+  // mirrored into this company's own users table, because every record here points to a local user.
+  const EXTERNAL_OFF = [['POST', /^\/api\/login\/?$/], ['POST', /^\/api\/open-login\/?$/], ['POST', /^\/api\/users\/?$/], ['PUT', /^\/api\/users\/[^/]+\/?$/]];
+  async function externalSession(req) {
+    const a = req.accountUser;
+    if (!a?.email || !['admin', 'accountant', 'readonly'].includes(a.role)) return null;
+    const cache = req.accountUsers, hit = cache?.get(a.email);
+    if (hit && hit.role === a.role && hit.name === a.name && Date.now() - hit.at < 60000) return {user: hit.user, csrf: a.csrf};
+    const row = (await pool.query(`INSERT INTO users(email, name, role, password_hash) VALUES ($1,$2,$3,$4)
+      ON CONFLICT (email) DO UPDATE SET role=EXCLUDED.role, active=true, name=CASE WHEN EXCLUDED.name <> '' THEN EXCLUDED.name ELSE users.name END RETURNING *`,
+    [a.email, a.name || '', a.role, hashPassword(crypto.randomBytes(24).toString('hex'))])).rows[0];
+    const user = publicUser(row);
+    cache?.set(a.email, {at: Date.now(), role: a.role, name: a.name, user});
+    return {user, csrf: a.csrf};
+  }
+
   async function handle(req, res) {
     const url = new URL(req.url, 'http://localhost');
-    if (!url.pathname.startsWith('/api/')) return serveStatic(res, path.join(ROOT, 'public'), url.pathname, {basePath: config.basePath || '', envLabel: config.envLabel || ''});
+    if (!url.pathname.startsWith('/api/')) return serveStatic(res, path.join(ROOT, 'public'), url.pathname, {basePath: config.basePath || '', envLabel: config.envLabel || '', accounts: !!config.accounts});
     const started = Date.now();
     try {
       const m = router.match(req.method, url.pathname);
       if (!m) throw new AppError(404, 'not_found', 'Maršrutas nerastas.');
       const cookies = parseCookies(req.headers.cookie);
-      const token = cookies[config.cookieName || 'sid'] || '';
-      const session = await auth.session(token);
+      const token = config.externalAuth ? '' : cookies[config.cookieName || 'sid'] || '';
+      if (config.externalAuth && EXTERNAL_OFF.some(([method, re]) => method === req.method && re.test(url.pathname))) throw new AppError(409, 'accounts', 'Prisijungimą ir naudotojus valdo paskyros: žr. „Visos įmonės“ → „Nariai“.');
+      const session = config.externalAuth ? await externalSession(req) : await auth.session(token);
       const ctx = {req, res, url, params: m.params, query: Object.fromEntries(url.searchParams), user: session?.user || null, session, token, deps};
       if (!m.route.opts.public && !ctx.user) throw new AppError(401, 'unauthenticated', 'Prisijunkite.');
       if (req.method !== 'GET' && !m.route.opts.public) {

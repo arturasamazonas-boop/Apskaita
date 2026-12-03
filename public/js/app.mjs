@@ -1,5 +1,5 @@
 // App shell: login, navigation, hash router, onboarding wizard.
-import {h, clear, get, post, put, setCsrf, toast, showError, guard, field, input, select, pageHeader, section, can, debounce, ENV_LABEL} from './core.mjs';
+import {h, clear, get, post, put, api, setCsrf, toast, showError, guard, field, input, select, pageHeader, section, can, debounce, ENV_LABEL, BASE, ACCOUNTS} from './core.mjs';
 import {rekvizitaiButton} from './lib/company-fill.mjs';
 
 export const state = {user: null, company: null};
@@ -173,7 +173,8 @@ function shell() {
     TOOLBAR.filter((t) => !t[2] || can(state.user, t[2])).map(([label, path]) => h('a', {class: 'tool', href: `#/${path}`}, label)));
   clear(root,
     h('a', {class: 'skip', href: '#main', onclick: (e) => { e.preventDefault(); main.focus(); }}, 'Pereiti prie turinio'),
-    h('header', {class: 'topbar'}, toggle, h('a', {class: 'brand', href: '#/apzvalga'}, 'Apskaita', ENV_LABEL ? h('span', {class: 'env-badge', title: 'Atskira testinė aplinka su savo duomenimis'}, `Testinė aplinka: ${ENV_LABEL}`) : null, state.company?.name ? h('span', {class: 'brand-company'}, state.company.name) : null),
+    h('header', {class: 'topbar'}, toggle, h('a', {class: 'brand', href: '#/apzvalga'}, 'Apskaita', ENV_LABEL ? h('span', {class: 'env-badge', title: 'Atskira testinė aplinka su savo duomenimis'}, `Testinė aplinka: ${ENV_LABEL}`) : null, !ACCOUNTS && state.company?.name ? h('span', {class: 'brand-company'}, state.company.name) : null),
+      ACCOUNTS ? companySwitch() : null,
       searchBox(),
       h('div', {class: 'userbox'}, h('span', null, `${state.user.name || state.user.email} · ${{admin: 'Administratorius', accountant: 'Buhalteris', readonly: 'Tik skaitymas'}[state.user.role]}`),
         h('button', {class: 'btn btn-small', onclick: logout}, 'Atsijungti'))),
@@ -184,7 +185,29 @@ document.addEventListener('click', (e) => { if (menubar && !menubar.contains(e.t
 window.addEventListener('resize', () => closeMenus());
 window.addEventListener('scroll', () => closeMenus(), {passive: true});
 
-async function logout() { await post('/api/logout').catch(() => {}); location.hash = ''; location.reload(); }
+async function logout() {
+  if (ACCOUNTS) { await api('POST', '/api/account/logout', {}, {root: true}).catch(() => {}); location.href = '/'; return; }
+  await post('/api/logout').catch(() => {}); location.hash = ''; location.reload();
+}
+
+/** With accounts: back to the portal to sign in (and then here again), or to the list when this company is not the user's. */
+function toPortal(signIn) { location.href = signIn ? `/?next=${encodeURIComponent(`${BASE}/${location.hash}`)}` : '/#imones'; }
+
+/** A plain drop-down with the names of the user's companies in the top bar: choosing one opens it, on the same section. */
+function companySwitch() {
+  const MANAGE = '__manage';
+  const sel = h('select', {class: 'co-switch', 'aria-label': 'Įmonė', title: 'Pereiti į kitą įmonę'}, h('option', {value: `${BASE}/`, selected: true}, state.company?.name || 'Įmonė'));
+  sel.onchange = () => {
+    if (sel.value === MANAGE) { location.href = '/#imones'; return; }
+    const section = location.hash.split('?')[0].split('/')[1] || '';
+    location.href = `${sel.value}${section ? `#/${section}` : ''}`;
+  };
+  api('GET', '/api/account/me', undefined, {root: true}).then((r) => {
+    clear(sel, r.companies.map((c) => h('option', {value: c.url, selected: c.url === `${BASE}/`}, c.name)),
+      h('option', {disabled: true}, '──────────'), h('option', {value: MANAGE}, 'Tvarkyti įmones…'));
+  }).catch(() => {});
+  return sel;
+}
 
 function loginView(message) {
   const email = input({type: 'email', autocomplete: 'username', required: true});
@@ -295,6 +318,7 @@ async function boot() {
     window.onhashchange = route;
     await route();
   } catch (e) {
+    if (ACCOUNTS) return toPortal(e.status === 401);
     if (e.status !== 401) return loginView(e.message);
     if (await openLogin()) { booting = false; return boot(); }
     loginView();
@@ -313,6 +337,7 @@ async function openLogin() {
 }
 window.addEventListener('unauthenticated', async () => {
   if (booting) return;
+  if (ACCOUNTS) return toPortal(true);
   state.user = null;
   if (await openLogin()) return boot();
   loginView('Sesija baigėsi – prisijunkite iš naujo.');
