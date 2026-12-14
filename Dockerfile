@@ -11,6 +11,7 @@ RUN --mount=type=secret,id=ca,required=false NODE_EXTRA_CA_CERTS=/run/secrets/ca
 COPY src ./src
 COPY public ./public
 COPY migrations ./migrations
+COPY migrations-accounts ./migrations-accounts
 COPY assets ./assets
 COPY vendor ./vendor
 COPY fixtures ./fixtures
