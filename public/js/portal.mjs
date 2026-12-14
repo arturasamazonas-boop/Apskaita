@@ -6,7 +6,7 @@ const root = document.getElementById('app');
 const ROLE = {admin: 'Administratorius', accountant: 'Buhalteris', readonly: 'Tik peržiūra'};
 const defaultOf = (list) => list.find((c) => c.isDefault) || list[0];
 /** Only addresses inside this site's companies are followed after signing in. */
-const nextUrl = () => { const n = new URLSearchParams(location.search).get('next') || ''; return /^\/c\/[a-z0-9][a-z0-9-]{1,40}\/(#.*)?$/.test(n) ? n : ''; };
+const nextUrl = () => { const n = new URLSearchParams(location.search).get('next') || ''; return /^\/c\/[a-z0-9][a-z0-9-]{1,40}\/(#.*)?$/.test(n) || /^\/oauth\/authorize\?[^#\\]*$/.test(n) ? n : ''; };
 let me = null;
 
 // ---------------------------------------------------------------- sign in / register
@@ -102,7 +102,7 @@ function companiesView() {
         h('h2', null, me.isNew ? 'Sveiki prisijungę!' : 'Jūsų vardas'), h('p', {class: 'muted'}, 'Įrašykite vardą – jis bus rodomas įmonių nariams ir dokumentuose, kuriuos patvirtinsite.'),
         h('div', {class: 'new-company-row'}, profile, h('button', {class: 'btn'}, 'Išsaugoti'))) : null,
       h('div', {class: 'portal-head'}, h('h1', null, 'Jūsų įmonės'),
-        h('div', {class: 'actions'}, me.demo ? h('a', {class: 'btn', href: me.demo.url, title: 'Bendra visiems: galima žiūrėti ir bandyti įvesti duomenis'}, 'Demonstracinė įmonė') : null,
+        h('div', {class: 'actions'}, h('button', {class: 'btn', title: 'Prijungti Claude ar kitą AI asistentą, kad jis galėtų įkelti išrašus ir sąskaitas', onclick: connectorDialog}, 'AI jungtis'), me.demo ? h('a', {class: 'btn', href: me.demo.url, title: 'Bendra visiems: galima žiūrėti ir bandyti įvesti duomenis'}, 'Demonstracinė įmonė') : null,
           me.companies.length ? h('button', {class: 'btn btn-primary', onclick: newCompanyDialog}, '+ Nauja įmonė') : null)),
       me.companies.length
         ? h('div', null, h('ul', {class: 'card company-list'}, rows),
@@ -111,6 +111,26 @@ function companiesView() {
           h('p', {class: 'muted'}, 'Jei jus kas nors pakvietė šiuo el. pašto adresu, įmonė čia atsiras pati.'), newCompanyForm())));
   if (location.hash === '#nauja' && me.companies.length) newCompanyDialog();
   if (location.hash === '#nauja') root.querySelector('.new-company input')?.focus();
+}
+
+/** The address to give to an AI assistant, and the connections already approved. */
+async function connectorDialog() {
+  const box = h('div', {class: 'co-dialog'}, h('p', {class: 'loading'}, 'Kraunama…'));
+  modal('AI jungtis (MCP)', box, {wide: true});
+  const load = async () => {
+    const d = await get('/api/account/connections');
+    const addr = input({value: d.url, readonly: true, 'aria-label': 'Jungties adresas', onfocus: (e) => e.target.select()});
+    clear(box,
+      h('p', null, 'Per šią jungtį Claude ar kitas AI asistentas gali jūsų vardu įkelti banko išrašus, kurti sąskaitų juodraščius ir atsakyti apie įmonių duomenis. Dokumentą jis priskiria įmonei pagal IBAN ir įmonės kodą.'),
+      h('h3', null, 'Jungties adresas'),
+      h('div', {class: 'new-company-row'}, addr, h('button', {class: 'btn', onclick: async () => { try { await navigator.clipboard.writeText(d.url); toast('Nukopijuota.', 'info'); } catch { addr.select(); } }}, 'Kopijuoti')),
+      h('p', {class: 'hint'}, 'Claude: Settings → Connectors → Add custom connector → įklijuokite šį adresą → Connect. Tada prisijunkite savo el. paštu ir patvirtinkite.'),
+      h('h3', null, 'Prijungta'),
+      d.connections.length ? table([{label: 'Programa', key: 'client'}, {label: 'Prijungta', render: (c) => date(c.createdAt)}, {label: 'Naudota', render: (c) => (c.lastUsedAt ? date(c.lastUsedAt) : '–')},
+        {label: '', render: (c) => h('button', {class: 'btn btn-small btn-danger', onclick: async () => { if (await guard(() => del(`/api/account/connections/${c.id}`), 'Jungtis nutraukta.')) load(); }}, 'Atjungti')}], d.connections)
+        : h('p', {class: 'muted'}, 'Dar niekas neprijungta.'));
+  };
+  load().catch((e) => clear(box, h('p', {class: 'form-error'}, e.message)));
 }
 
 async function refresh() { me = {...(await get('/api/account/me')), isNew: false}; companiesView(); }

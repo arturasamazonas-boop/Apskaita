@@ -177,6 +177,46 @@ try {
     await guest.screenshot({path: path.join(shots, '47-prisijungimas-su-demo.png')});
   });
 
+  await step('an AI assistant is connected: the address in the portal, sign-in on the way, the person approves and can end it', async () => {
+    const crypto = await import('node:crypto');
+    const reg = await (await fetch(`${base}/oauth/register`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({client_name: 'Claude', redirect_uris: ['https://claude.ai/api/mcp/auth_callback']})})).json();
+    const verifier = crypto.randomBytes(40).toString('base64url');
+    const q = new URLSearchParams({response_type: 'code', client_id: reg.client_id, redirect_uri: 'https://claude.ai/api/mcp/auth_callback', state: 'abc', code_challenge_method: 'S256', code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url')});
+    // Someone who is not signed in is led through the sign-in and back to the same request.
+    const ctx = await browser.newContext({locale: 'lt-LT'});
+    const p2 = await ctx.newPage();
+    p2.on('pageerror', (e) => errors.push(`oauth: ${e.message}`));
+    let landed = '';
+    await ctx.route('https://claude.ai/**', (route) => { landed = route.request().url(); return route.fulfill({status: 200, contentType: 'text/html; charset=utf-8', body: '<h1>Sugrizta</h1>'}); });
+    await p2.goto(`${base}/oauth/authorize?${q}`);
+    await p2.getByLabel('El. paštas').fill('arturas@test.lt');
+    await acc.pool.query(`UPDATE login_codes SET created_at = created_at - interval '2 minutes' WHERE email='arturas@test.lt'`);
+    await p2.getByRole('button', {name: 'Gauti kodą'}).click();
+    await p2.getByRole('heading', {name: 'Įveskite kodą'}).waitFor();
+    await p2.getByLabel('6 skaitmenų kodas').fill(codeFor('arturas@test.lt'));
+    await p2.getByRole('heading', {name: 'Leisti „Claude“ dirbti su jūsų įmonėmis?'}).waitFor();
+    await p2.getByText('claude.ai', {exact: true}).waitFor();
+    await p2.screenshot({path: path.join(shots, '48-ai-jungties-patvirtinimas.png')});
+    await p2.getByRole('button', {name: 'Leisti'}).click();
+    await p2.getByRole('heading', {name: 'Sugrizta'}).waitFor();
+    const back = new URL(landed);
+    assert.equal(back.searchParams.get('state'), 'abc');
+    const tok = await (await fetch(`${base}/oauth/token`, {method: 'POST', headers: {'content-type': 'application/x-www-form-urlencoded'}, body: new URLSearchParams({grant_type: 'authorization_code', code: back.searchParams.get('code'), redirect_uri: 'https://claude.ai/api/mcp/auth_callback', client_id: reg.client_id, code_verifier: verifier})})).json();
+    const call = () => fetch(`${base}/mcp`, {method: 'POST', headers: {'content-type': 'application/json', authorization: `Bearer ${tok.access_token}`}, body: JSON.stringify({jsonrpc: '2.0', id: 1, method: 'tools/call', params: {name: 'list_companies', arguments: {}}})});
+    const list = JSON.parse((await (await call()).json()).result.content[0].text);
+    assert.deepEqual(list.companies.map((c) => c.name).sort(), ['MB Antroji', 'UAB Pirmoji']);
+    // In the portal: the address to copy and the connection, which the person ends.
+    await p2.goto(base + '/#imones');
+    await p2.getByRole('button', {name: 'AI jungtis'}).click();
+    assert.equal(await p2.getByLabel('Jungties adresas').inputValue(), `${base}/mcp`);
+    await p2.getByRole('cell', {name: 'Claude', exact: true}).waitFor();
+    await p2.screenshot({path: path.join(shots, '49-ai-jungtis.png')});
+    await p2.getByRole('button', {name: 'Atjungti'}).click();
+    await p2.getByText('Dar niekas neprijungta.').waitFor();
+    assert.equal((await call()).status, 401);
+    await ctx.close();
+  });
+
   assert.deepEqual(errors, [], `browser errors:\n${errors.join('\n')}`);
   console.log(results.join('\n'));
   console.log(`Accounts browser test passed. Screenshots: ${shots}`);
