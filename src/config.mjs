@@ -30,6 +30,9 @@ export function loadConfig(env = process.env) {
     accountMaxCompaniesTotal: Math.max(Number(env.ACCOUNT_MAX_COMPANIES_TOTAL || 30), 1),   // in this installation
     // Environments that existed before accounts and who gets them: "main=jonas@x.lt|ona@y.lt,ieva=ieva@z.lt".
     // The demo company: an earlier environment open to everyone, signed in or not, as one shared user ("" – none).
+    // The site's public address, used where an absolute link is needed (the MCP connector's sign-in). Without it the
+    // address is taken from the request.
+    publicUrl: /^https?:\/\/[^\s/]+/.test(String(env.PUBLIC_URL || '')) ? String(env.PUBLIC_URL).trim().replace(/\/+$/, '') : '',
     accountDemo: String(env.ACCOUNT_DEMO ?? 'test').trim().toLowerCase(),
     accountEnvironments: String(env.ACCOUNT_ENVIRONMENTS || '').split(',').map((x) => x.trim()).filter(Boolean).map((x) => { const [name, emails = ''] = x.split('='); return {name: name.trim().toLowerCase(), emails: emails.split('|').map((e) => e.trim().toLowerCase()).filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e))}; }).filter((x) => /^[a-z][a-z0-9-]{1,30}$/.test(x.name) && x.emails.length),
     jobStaleMinutes: Math.max(5, Number(env.JOB_STALE_MINUTES || 15)),

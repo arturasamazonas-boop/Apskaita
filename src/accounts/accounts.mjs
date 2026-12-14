@@ -18,6 +18,8 @@ import {createRouter, parseCookies, readJson, sameOrigin, send, serveStatic, SEC
 import {startScheduler} from '../scheduler.mjs';
 import {tenantDatabaseUrl, ensureDatabase} from '../tenants.mjs';
 import {mailConfigured, sendMail} from './mail.mjs';
+import {createOAuth, originOf as publicOrigin} from './oauth.mjs';
+import {createMcp} from './mcp.mjs';
 
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const EMAIL_RE = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]{2,}$/;
@@ -141,7 +143,7 @@ export async function createAccounts(config, {log = console, env = process.env, 
     const rows = (await pool.query(`SELECT c.id, c.slug, c.name, c.legacy_env, m.role, m.last_opened_at, m.created_at AS joined, u.default_company_id,
         (SELECT count(*)::int FROM memberships x WHERE x.company_id=c.id) AS members
       FROM memberships m JOIN companies c ON c.id=m.company_id JOIN account_users u ON u.id=m.user_id
-      WHERE m.user_id=$1 AND c.archived_at IS NULL AND c.legacy_env IS DISTINCT FROM $2::text ORDER BY m.created_at, c.id`, [userId, demoEnv || null])).rows;
+      WHERE m.user_id=$1 AND c.archived_at IS NULL AND (c.legacy_env IS NULL OR c.legacy_env <> $2::text) ORDER BY m.created_at, c.id`, [userId, demoEnv || ''])).rows;
     const def = rows.find((c) => String(c.id) === String(c.default_company_id)) || rows.find((c) => c.legacy_env === 'main') || rows[0];
     return rows.map((c) => ({id: String(c.id), slug: c.slug, name: c.name, role: c.role, lastOpened: c.last_opened_at, members: c.members, url: `/c/${c.slug}/`, isDefault: c === def}))
       .sort((x, y) => (y.isDefault - x.isDefault) || x.name.localeCompare(y.name, 'lt'));
@@ -288,7 +290,7 @@ export async function createAccounts(config, {log = console, env = process.env, 
   // ---------------------------------------------------------------- portal API
   const router = createRouter();
   const ipOf = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || '';
-  const originOf = (req) => `${req.headers['x-forwarded-proto'] || (config.secureCookies ? 'https' : 'http')}://${req.headers.host}`;
+  const originOf = (req) => publicOrigin(config, req);
 
   router.post('/api/account/code', async ({req}) => requestCode((await readJson(req)).email, ipOf(req)), {public: true});
   router.post('/api/account/verify', async ({req, res}) => {
@@ -402,6 +404,24 @@ export async function createAccounts(config, {log = console, env = process.env, 
     return {ok: true};
   });
 
+  // ---------------------------------------------------------------- the connector for AI assistants (MCP)
+  const oauth = createOAuth({pool, config, now, log, audit});
+  const mcp = createMcp({pool, config, oauth, companiesOf, membership, appFor, audit, log, now});
+  // What the approval page shows, and the person's answer.
+  router.get('/api/account/oauth/request', async ({user, url}) => {
+    const r = await oauth.describeRequest(Object.fromEntries(url.searchParams));
+    return {client: r.client.name, host: r.host, loopback: r.loopback, known: r.known, user, companies: (await companiesOf(user.id)).map((c) => ({name: c.name, role: c.role}))};
+  });
+  router.post('/api/account/oauth/approve', async ({req, user}) => {
+    const b = await readJson(req);
+    return oauth.approve(user, b.request && typeof b.request === 'object' ? b.request : {}, b.allow === true);
+  });
+  router.get('/api/account/connections', async ({req, user}) => ({url: `${originOf(req)}/mcp`, connections: await oauth.connections(user.id)}));
+  router.delete('/api/account/connections/:id', async ({user, params}) => {
+    if (!/^\d+$/.test(params.id)) throw new AppError(404, 'not_found', 'Jungtis nerasta.');
+    return oauth.disconnect(user.id, params.id);
+  });
+
   async function accountApi(req, res, url) {
     try {
       const m = router.match(req.method, url.pathname);
@@ -427,8 +447,8 @@ export async function createAccounts(config, {log = console, env = process.env, 
 
   // ---------------------------------------------------------------- request routing
   const publicDir = path.join(ROOT, 'public');
-  async function portalPage(res) {
-    const buf = await fs.readFile(path.join(publicDir, 'portal.html'));
+  async function portalPage(res, file = 'portal.html') {
+    const buf = await fs.readFile(path.join(publicDir, file));
     res.writeHead(200, {...SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache'});
     res.end(buf);
   }
@@ -439,6 +459,10 @@ export async function createAccounts(config, {log = console, env = process.env, 
     try {
       if (p === '/api/health') { await pool.query('SELECT 1'); return send(res, 200, {ok: true}); }
       if (p.startsWith('/api/account/')) return await accountApi(req, res, url);
+      if (await oauth.handle(req, res, url)) return;
+      if (p === '/mcp' || p === '/mcp/') return await mcp.handle(req, res);
+      if (p.startsWith('/mcp/upload/')) return await mcp.upload(req, res, p.slice('/mcp/upload/'.length));
+      if (p === '/oauth/authorize') return await portalPage(res, 'oauth.html');
       const m = /^\/c\/([a-z0-9][a-z0-9-]{1,40})(\/.*)?$/.exec(p);
       if (m) {
         const [, slug, rest] = m;

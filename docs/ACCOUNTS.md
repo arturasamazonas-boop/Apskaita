@@ -14,6 +14,10 @@
 - **Nariai.** Įmonės administratorius kviečia žmones el. paštu ir parenka teises: administratorius, buhalteris arba tik peržiūra. Jei žmogus jau turi paskyrą, įmonę mato iš karto; jei ne – ji atsiranda pirmą kartą prisijungus tuo adresu. Įmonėje turi likti bent vienas administratorius.
 - **Ribos.** Vienas žmogus gali sukurti iki 20 įmonių (`ACCOUNT_MAX_COMPANIES`), iš viso – iki 30 (`ACCOUNT_MAX_COMPANIES_TOTAL`). Nemokamame Neon plane (0,5 GB) tuščia įmonė užima apie 10–15 MB.
 
+## AI jungtis
+
+Prisijungęs žmogus gali prijungti Claude ar kitą AI asistentą, kuris jo vardu įkelia išrašus ir sąskaitas į reikiamą įmonę: žr. [MCP.md](MCP.md).
+
 ## Iki šiol buvusios aplinkos
 
 Įjungus paskyras atvira prieiga be slaptažodžio nebeveikia, o buvusios aplinkos tampa įmonėmis. Kam jos priklauso, nurodo `ACCOUNT_ENVIRONMENTS`:

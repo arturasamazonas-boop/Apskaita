@@ -197,4 +197,6 @@ See [FX.md](FX.md#tests).
 
 `41-accounts` covers accounts (`ACCOUNTS=true`): codes (hash only, expiry, attempts, limits, one use), the 90-day sliding session and CSRF, several companies with separate databases, isolation between people, invitations and roles, renaming, archiving and the environments that existed before.
 
+`42-mcp` covers the AI connector: OAuth (registration, approval, PKCE, one-time codes, token expiry, refresh rotation and reuse), the protocol, every tool, filing a statement into the company that owns the account and never into another, the one-time upload address, roles and ending a connection.
+
 `28-demo-environment` builds a year of demo data up to yesterday, so its figures move with the calendar; its profit bound is a range check, not an exact amount.
