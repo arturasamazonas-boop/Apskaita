@@ -275,3 +275,13 @@ test('an environment that existed before accounts belongs to the addresses named
   assert.equal(me.status, 200); assert.equal(me.body.company.name, 'UAB Senoji įmonė');
   assert.equal((await jonas.get(`${v.body.companies[0].url}api/me`)).status, 404);
 });
+
+test('the container image holds every folder the program reads at run time', async () => {
+  const docker = await fs.readFile(new URL('../Dockerfile', import.meta.url), 'utf8');
+  const copied = new Set([...docker.matchAll(/^COPY\s+(\S+)\s+\.\/\S+\s*$/gm)].map((m) => m[1]));
+  const used = new Set();
+  const walk = async (dir) => { for (const e of await fs.readdir(dir, {withFileTypes: true})) { const p = path.join(dir, e.name); if (e.isDirectory()) await walk(p); else if (p.endsWith('.mjs')) for (const m of (await fs.readFile(p, 'utf8')).matchAll(/path\.join\(ROOT, '([a-z-]+)'/g)) used.add(m[1]); } };
+  await walk(new URL('../src', import.meta.url).pathname);
+  assert.ok(used.has('migrations-accounts'));
+  for (const dir of used) if (dir !== 'var') assert.ok(copied.has(dir), `Dockerfile does not copy "${dir}"`);
+});
