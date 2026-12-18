@@ -15,6 +15,7 @@ Slaptažodžių ar raktų niekur vesti nereikia. Jungtį bet kada nutrauksite te
 | Įrankis | Ką daro |
 |---|---|
 | `list_companies` | Jūsų įmonės su rekvizitais: pavadinimas, įmonės kodas, PVM kodas, banko sąskaitos (IBAN), jūsų teisės |
+| `create_company` | Sukuria naują įmonę su rekvizitais ir banko sąskaita – tik jums aiškiai sutikus pokalbyje |
 | `company_overview` | Įmonės apžvalgos rodikliai už laikotarpį |
 | `import_bank_statement` | Įkelia banko išrašą: failo tekstą (camt.053, MT940, CSV) arba asistento nuskaitytas eilutes su likučiais |
 | `request_file_upload` | Duoda vienkartinį adresą originaliam failui (išrašui ar sąskaitai) nusiųsti – programa jį nuskaito pati ir saugo kaip originalą |

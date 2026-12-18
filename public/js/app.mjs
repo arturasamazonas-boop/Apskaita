@@ -209,9 +209,10 @@ function companySwitch() {
     location.href = `${sel.value}${section ? `#/${section}` : ''}`;
   };
   api('GET', '/api/account/me', undefined, {root: true}).then((r) => {
-    const demo = r.demo ? [h('option', {value: r.demo.url, selected: r.demo.url === here}, `${r.demo.name} (demonstracija)`)] : [];
-    clear(sel, r.companies.map((c) => h('option', {value: c.url, selected: c.url === here}, c.name)), demo,
-      h('option', {disabled: true}, '──────────'), h('option', {value: MANAGE}, 'Tvarkyti įmones…'));
+    // The demo company is not one of the person's own: it stands apart, below the line, under a name that says so.
+    const demo = r.demo ? [h('option', {value: r.demo.url, selected: r.demo.url === here}, 'Demonstracinė įmonė')] : [];
+    clear(sel, r.companies.map((c) => h('option', {value: c.url, selected: c.url === here}, c.name)),
+      h('option', {disabled: true}, '──────────'), demo, h('option', {value: MANAGE}, 'Tvarkyti įmones…'));
     const exit = document.getElementById('demo-exit');
     if (exit) { exit.textContent = 'Atsijungti'; exit.onclick = logout; }
   }).catch(() => { if (isDemo()) sel.replaceWith(h('span', {class: 'co-demo'}, state.company?.name || 'Demonstracija')); });   // a visitor who is not signed in has no other companies
