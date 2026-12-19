@@ -47,10 +47,14 @@ input[type=text], input[type=date], select { font: inherit; color: inherit; widt
 input:focus-visible, select:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px solid rgba(17, 66, 50, .35); outline-offset: 1px; }
 .from-doc input, .from-doc select, input.read { background: var(--hl); border-color: var(--hl-border); }
 .help { margin: 0; font-size: .87rem; color: var(--muted); }
-.quote { margin: .1rem 0 0; font-size: .85rem; color: #5b4a12; background: #fffbe9; border-left: 3px solid var(--hl-border); padding: .3rem .55rem; border-radius: 0 6px 6px 0; overflow-wrap: anywhere; }
-.quote-tag { font-weight: 700; }
+.label-row { display: flex; align-items: baseline; gap: .35rem; }
+.star { color: #c98a00; font-size: 1rem; line-height: 1; cursor: help; } .star[hidden] { display: none; }
+.marked { position: relative; display: block; min-width: 0; } .marked .star { position: absolute; top: -.5rem; right: -.25rem; background: var(--surface); border-radius: 50%; padding: 0 .1rem; }
+.quotes dl { margin: .5rem 0 .2rem; display: grid; grid-template-columns: max-content 1fr; gap: .3rem .9rem; font-size: .88rem; }
+.quotes dt { font-weight: 600; } .quotes dd { margin: 0; color: #5b4a12; overflow-wrap: anywhere; }
+.privacy details p { font-size: .95rem; }
 .check { display: flex; align-items: flex-start; gap: .55rem; margin: 1rem 0 .2rem; font-weight: 500; cursor: pointer; } .check input { width: 1.15rem; height: 1.15rem; margin-top: .2rem; accent-color: var(--brand); }
-.more { margin-top: .9rem; } .more .grid { margin-top: .8rem; }
+.more { margin-top: .9rem; } .more .grid { margin-top: .8rem; } .more .grid .field { max-width: 26rem; }
 
 .events { display: flex; flex-direction: column; gap: .55rem; margin: .8rem 0; }
 .event-row { display: grid; grid-template-columns: minmax(190px, 1.5fr) minmax(150px, 1fr) minmax(120px, 1fr) 2.6rem 2.2rem; gap: .5rem; align-items: center; }
@@ -78,7 +82,7 @@ tbody tr:hover { background: #f7faf8; } tfoot td { font-weight: 700; border-bott
 
 @media (max-width: 640px) {
   .event-row { grid-template-columns: 1fr 1fr 2.2rem; } .event-row select { grid-column: 1 / -1; } .unit, .icon-gap { display: none; }
-  .card, .privacy { padding-left: .95rem; padding-right: .95rem; }
+  .card, .privacy { padding-left: .95rem; padding-right: .95rem; } .quotes dl { grid-template-columns: 1fr; gap: .1rem; } .quotes dd { margin-bottom: .4rem; }
 }
 @media print {
   body { background: #fff; } .top { background: none; color: #000; padding: 0 0 .5rem; } .lead { color: #333; } main.wrap { margin-top: 0; }
