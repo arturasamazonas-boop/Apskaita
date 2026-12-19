@@ -25,7 +25,7 @@ export function loadConfig(env = process.env) {
     // open several companies, each with its own database. See docs/ACCOUNTS.md.
     accounts: env.ACCOUNTS === 'true',
     accountsDatabaseUrl: env.ACCOUNTS_DATABASE_URL || '',
-    accountSessionDays: Math.min(Math.max(Number(env.ACCOUNT_SESSION_DAYS || 90), 1), 365),
+    accountSessionDays: Math.min(Math.max(Number(env.ACCOUNT_SESSION_DAYS || 365), 1), 365),
     accountMaxCompanies: Math.max(Number(env.ACCOUNT_MAX_COMPANIES || 20), 1),             // created by one person
     accountMaxCompaniesTotal: Math.max(Number(env.ACCOUNT_MAX_COMPANIES_TOTAL || 30), 1),   // in this installation
     // Environments that existed before accounts and who gets them: "main=jonas@x.lt|ona@y.lt,ieva=ieva@z.lt".

@@ -6,7 +6,7 @@
 
 - **Registracija ir prisijungimas – tas pats žingsnis.** Žmogus įveda el. pašto adresą ir gauna laišką su 6 skaitmenų kodu. Įvedus kodą jis prisijungęs; jei adresas naujas, paskyra sukuriama. Slaptažodžių nėra.
 - **Kodas** galioja 10 minučių ir tinka vieną kartą. Po 5 neteisingų bandymų jis nebegalioja. Naują kodą galima gauti po 60 s; vienam adresui – iki 6 kodų per valandą, iš vieno tinklo adreso – iki 30. Duomenų bazėje saugoma tik kodo maiša.
-- **Liekama prisijungus.** Sesija galioja 90 dienų (`ACCOUNT_SESSION_DAYS`) ir prasitęsia, kol ja naudojamasi. „Atsijungti“ ją nutraukia.
+- **Liekama prisijungus.** Sesija galioja 365 dienas (`ACCOUNT_SESSION_DAYS`, daugiausia 365) ir prasitęsia, kol ja naudojamasi. „Atsijungti“ ją nutraukia.
 - **Įmonės.** Prisijungęs žmogus gali susikurti kelias įmones. Kiekviena įmonė turi atskirą duomenų bazę ir adresą `/c/<pavadinimas>/`. Įmonės programa paleidžiama ją atidarius ir sustabdoma po 20 min. be naudojimo (jei nėra laukiančių užduočių).
 - **Numatytoji įmonė.** Prisijungus iš karto atsidaro numatytoji įmonė. Kol žmogus nepasirinko kitos, tai pagrindinė (`main`) įmonė, jei jis jos narys, kitu atveju – pirmoji jo įmonė. Keičiama įmonių sąraše paspaudus ☆ prie įmonės.
 - **Perėjimas tarp įmonių.** Programos viršuje – išskleidžiamas sąrašas su įmonių pavadinimais: pasirinkus atsidaro ta įmonė, tas pats skyrius. Sąrašo apačioje „Tvarkyti įmones…“ atidaro įmonių sąrašą: nauja įmonė, numatytoji, o prie kiekvienos įmonės „Nariai ir nustatymai“ (pavadinimas, nariai, archyvavimas).
