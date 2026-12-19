@@ -35,6 +35,9 @@ let seq = 0;
 const newEvent = (kind = 'disbursement', v = {}) => ({id: ++seq, kind, date: v.date || '', amount: v.amount || '', rate: v.rate || ''});
 let events = [newEvent()];
 let evidence = {}, fromDoc = new Set(), docInfo = null, lastCalc = null;
+// The first payout's date when it was copied from the agreement's date (kept in step with it until typed over).
+let autoDate = '';
+const star = () => h('span', {class: 'star', title: 'Reikšmė paimta iš sutarties', role: 'img', 'aria-label': 'paimta iš sutarties'}, '★');
 
 // ---------------------------------------------------------------- form
 const f = {
@@ -50,20 +53,20 @@ const f = {
   maturity: h('input', {type: 'date', id: 'f-maturity'}),
 };
 f.basis.value = 'actact';
-const hints = {};   // field → the element under it that quotes the agreement
+const stars = {};   // field → the ★ beside its label, shown while the value is the one read from the agreement
 const field = (key, label, control, help) => {
-  hints[key] = h('p', {class: 'quote', hidden: true});
-  return h('div', {class: 'field', 'data-field': key}, h('label', {for: control.id}, label), control, help ? h('p', {class: 'help'}, help) : null, hints[key]);
+  stars[key] = star(); stars[key].hidden = true;
+  return h('div', {class: 'field', 'data-field': key}, h('div', {class: 'label-row'}, h('label', {for: control.id}, label), stars[key]), control, help ? h('p', {class: 'help'}, help) : null);
 };
-function showEvidence() {
-  for (const [key, el] of Object.entries(hints)) {
-    const q = evidence[key];
-    el.hidden = !q;
-    clear(el, q ? [h('span', {class: 'quote-tag'}, 'Iš sutarties: '), passage(q)] : []);
-    el.parentElement.classList.toggle('from-doc', fromDoc.has(key));
-  }
+function showMarks() {
+  for (const [key, el] of Object.entries(stars)) { el.hidden = !fromDoc.has(key); el.closest('.field').classList.toggle('from-doc', fromDoc.has(key)); }
 }
-for (const [key, el] of Object.entries(f)) el.addEventListener('input', () => { fromDoc.delete(key); showEvidence(); recalc(); });
+for (const [key, el] of Object.entries(f)) el.addEventListener('input', () => {
+  fromDoc.delete(key);
+  // The payout date follows the agreement's date until the person sets it.
+  if (key === 'contractDate' && (!events[0].date || events[0].date === autoDate) && events[0].kind === 'disbursement') { events[0].date = autoDate = f.contractDate.value; fromDoc.delete('firstDate'); renderEvents(); }
+  showMarks(); recalc();
+});
 
 // ---------------------------------------------------------------- money movements
 const eventsBox = h('div', {class: 'events'});
@@ -75,16 +78,18 @@ function renderEvents() {
     const isRate = e.kind === 'rate_change';
     const amount = h('input', {type: 'text', inputmode: 'decimal', autocomplete: 'off', 'aria-label': isRate ? 'Nauja norma, %' : 'Suma', placeholder: isRate ? 'nauja norma, %' : 'suma', value: isRate ? e.rate : e.amount});
     kind.addEventListener('change', () => { e.kind = kind.value; renderEvents(); recalc(); });
-    date.addEventListener('input', () => { e.date = date.value; if (i === 0) fromDoc.delete('firstDate'); recalc(); });
+    date.addEventListener('input', () => { e.date = date.value; if (i === 0) { fromDoc.delete('firstDate'); autoDate = ''; hint.hidden = true; } recalc(); });
     amount.addEventListener('input', () => { if (e.kind === 'rate_change') e.rate = amount.value; else e.amount = amount.value; if (i === 0) fromDoc.delete('principal'); recalc(); });
-    const quote = i === 0 && (evidence.principal || evidence.firstDate) ? h('p', {class: 'quote'}, h('span', {class: 'quote-tag'}, 'Iš sutarties: '), passage(evidence.principal || evidence.firstDate)) : null;
+    const mark = (el, key) => (i === 0 && fromDoc.has(key) ? h('span', {class: 'marked'}, el, star()) : el);
     if (i === 0 && fromDoc.has('principal')) amount.classList.add('read');
     if (i === 0 && fromDoc.has('firstDate')) date.classList.add('read');
-    amount.addEventListener('input', () => amount.classList.remove('read')); date.addEventListener('input', () => date.classList.remove('read'));
+    const unmark = (el) => el.addEventListener('input', () => { el.classList.remove('read'); if (el.parentElement.classList.contains('marked')) el.parentElement.querySelector('.star')?.remove(); });
+    unmark(amount); unmark(date);
+    const hint = h('p', {class: 'help', hidden: !(i === 0 && autoDate && e.date === autoDate)}, 'Data paimta iš sutarties datos – pakeiskite, jei pinigai gauti kitą dieną.');
     return h('div', {class: 'event'},
-      h('div', {class: 'event-row'}, kind, date, amount, h('span', {class: 'unit'}, isRate ? '%' : f.currency.value),
+      h('div', {class: 'event-row'}, kind, mark(date, 'firstDate'), mark(amount, 'principal'), h('span', {class: 'unit'}, isRate ? '%' : f.currency.value),
         events.length > 1 ? h('button', {type: 'button', class: 'icon-btn', title: 'Pašalinti eilutę', 'aria-label': 'Pašalinti eilutę', onclick: () => { events = events.filter((x) => x !== e); renderEvents(); recalc(); }}, '×') : h('span', {class: 'icon-gap'})),
-      quote);
+      hint);
   }));
 }
 const addEvent = (kind) => { events.push(newEvent(kind)); renderEvents(); recalc(); eventsBox.lastElementChild?.querySelector('input[type=date]')?.focus(); };
@@ -95,7 +100,7 @@ const fileInput = h('input', {type: 'file', id: 'file', accept: '.pdf,.docx,.txt
 const docBox = h('div', {class: 'doc-result', hidden: true});
 const drop = h('div', {class: 'drop', role: 'button', tabindex: '0', 'aria-label': 'Įkelti paskolos sutartį'},
   h('strong', null, 'Įtempkite sutartį čia arba spustelėkite'),
-  h('span', null, 'PDF (su tekstu) arba DOCX. Failas atidaromas tik šiame naršyklės lange – niekur nesiunčiamas.'), dropNote);
+  h('span', null, 'PDF su tekstu arba DOCX. Failas niekur nesiunčiamas.'), dropNote);
 drop.addEventListener('click', () => fileInput.click());
 drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } });
 for (const ev of ['dragenter', 'dragover']) drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); });
@@ -105,7 +110,7 @@ fileInput.addEventListener('change', () => { const file = fileInput.files?.[0]; 
 // A file dropped beside the area must not make the browser navigate to it.
 for (const ev of ['dragover', 'drop']) window.addEventListener(ev, (e) => e.preventDefault());
 
-const FOUND = {principal: 'Paskolos suma', rate: 'Metinė palūkanų norma', basis: 'Dienų skaičiavimo bazė', contractDate: 'Sutarties data', maturity: 'Grąžinimo terminas', firstDate: 'Numatyta išmokėjimo diena', contractNo: 'Sutarties numeris', lender: 'Paskolos davėjas', borrower: 'Paskolos gavėjas'};
+const FOUND = {lender: 'Paskolos davėjas', borrower: 'Paskolos gavėjas', contractNo: 'Sutarties numeris', contractDate: 'Sutarties data', principal: 'Paskolos suma', currency: 'Valiuta', rate: 'Metinė palūkanų norma', maturity: 'Grąžinimo terminas', firstDate: 'Pinigų išmokėjimo diena', basis: 'Dienų skaičiavimo bazė'};
 async function takeFile(file) {
   dropNote.className = 'drop-note'; dropNote.textContent = `Skaitoma „${file.name}“…`;
   try {
@@ -114,34 +119,43 @@ async function takeFile(file) {
     evidence = {}; fromDoc = new Set();
     const set = (key, value, quote, apply) => { if (value === null || value === undefined || value === '') return; apply(value); fromDoc.add(key); if (quote) evidence[key] = quote; };
     set('principal', x.principal, ev.principal, (v) => { events[0].kind = 'disbursement'; events[0].amount = String(v).replace('.', ','); });
-    if (x.currency && [...f.currency.options].some((o) => o.value === x.currency)) f.currency.value = x.currency;
+    set('currency', x.currency, ev.currency, (v) => { if (![...f.currency.options].some((o) => o.value === v)) f.currency.append(h('option', {value: v}, v)); f.currency.value = v; });
     set('rate', x.rate, ev.rate, (v) => { f.rate.value = String(v).replace('.', ','); });
     set('basis', x.basis, ev.basis, (v) => { f.basis.value = v; });
     set('contractDate', x.contractDate, ev.contractDate, (v) => { f.contractDate.value = v; });
     set('maturity', x.maturityDate, ev.maturityDate, (v) => { f.maturity.value = v; });
-    set('firstDate', x.plannedDisbursement, ev.plannedDisbursement, (v) => { events[0].date = v; });
+    // The payout day: the one the agreement names, otherwise the agreement's own date (the person corrects it if the money came later).
+    autoDate = '';
+    if (x.plannedDisbursement) set('firstDate', x.plannedDisbursement, ev.plannedDisbursement, (v) => { events[0].date = v; });
+    else set('firstDate', x.contractDate, ev.contractDate, (v) => { events[0].kind = 'disbursement'; events[0].date = autoDate = v; });
     set('contractNo', x.contractNo, ev.contractNo, (v) => { f.contractNo.value = v; });
     set('lender', x.lender?.name, ev.lender, (v) => { f.lender.value = v; });
     set('borrower', x.borrower?.name, ev.borrower, (v) => { f.borrower.value = v; });
     const found = Object.keys(FOUND).filter((k) => fromDoc.has(k)), missing = ['principal', 'rate'].filter((k) => !fromDoc.has(k));
-    // The program's hints about its own company and bank do not apply here.
+    // The program's hints about its own company and bank do not apply here. What may change the result stays in
+    // sight; the rest is folded away.
     const notes = warnings.filter((w) => !/banko operacij|ar įmonė paskolą gavo/.test(w));
-    if (!events[0].date) notes.push('Palūkanos skaičiuojamos nuo dienos, kai pinigai faktiškai gauti – įrašykite ją prie „Pinigų gavimas“ (sutarties pasirašymo diena netinka).');
+    const key = notes.filter((w) => /kintam|perskaičiuota|kita palūkanų norma/i.test(w)), other = notes.filter((w) => !key.includes(w));
+    // One passage per value: the currency stands beside the amount, a payout date copied from the agreement's date beside that date.
+    const quoted = found.filter((k) => evidence[k] && k !== 'currency' && !(k === 'firstDate' && autoDate));
     docInfo = {name: file.name, kind: doc.kind, pages: doc.pages};
     clear(docBox,
       h('div', {class: 'doc-head'}, h('strong', null, file.name), h('span', {class: 'muted'}, ` · ${doc.kind}${doc.pages ? `, ${doc.pages} psl.` : ''}`),
         h('button', {type: 'button', class: 'link-btn', onclick: forgetFile}, 'Pamiršti failą')),
-      found.length ? h('p', null, h('span', {class: 'ok-mark'}, '✓ '), `Sutartyje rasta: ${found.map((k) => FOUND[k].toLowerCase()).join(', ')}. Užpildyti laukai pažymėti – patikrinkite juos.`)
+      found.length ? h('p', null, star(), ` – iš sutarties užpildyti laukai (${found.length}). Patikrinkite juos.`)
         : h('p', {class: 'warn'}, 'Sutarties sąlygų atpažinti nepavyko – suveskite jas ranka.'),
       missing.length && found.length ? h('p', {class: 'warn'}, `Nerasta: ${missing.map((k) => FOUND[k].toLowerCase()).join(', ')} – įrašykite.`) : null,
-      notes.length ? h('ul', {class: 'notes'}, notes.map((w) => h('li', null, w))) : null);
+      key.length ? h('ul', {class: 'notes'}, key.map((w) => h('li', null, w))) : null,
+      quoted.length ? h('details', {class: 'quotes'}, h('summary', null, `Sutarties vietos, iš kurių paimta (${quoted.length})`),
+        h('dl', null, quoted.map((k) => [h('dt', null, FOUND[k]), h('dd', null, passage(evidence[k]))]))) : null,
+      other.length ? h('details', null, h('summary', null, `Pastabos (${other.length})`), h('ul', null, other.map((w) => h('li', null, w)))) : null);
     docBox.hidden = false; dropNote.textContent = '';
-    renderEvents(); showEvidence(); recalc();
+    renderEvents(); showMarks(); recalc();
   } catch (e) {
     dropNote.className = 'drop-note error'; dropNote.textContent = e?.message || 'Failo perskaityti nepavyko.';
   }
 }
-function forgetFile() { docInfo = null; evidence = {}; fromDoc = new Set(); docBox.hidden = true; clear(docBox); dropNote.textContent = ''; renderEvents(); showEvidence(); }
+function forgetFile() { docInfo = null; evidence = {}; fromDoc = new Set(); autoDate = ''; docBox.hidden = true; clear(docBox); dropNote.textContent = ''; renderEvents(); showMarks(); }
 
 // ---------------------------------------------------------------- the calculation
 const result = h('div', {class: 'result', 'aria-live': 'polite'});
@@ -171,7 +185,7 @@ function recalc() {
   lastCalc = null;
   const untouched = !f.rate.value && events.every((e) => !e.date && !e.amount && !e.rate);
   if (x.problems.length) {
-    clear(result, untouched ? h('p', {class: 'muted'}, 'Įkelkite sutartį arba įrašykite sumą, pinigų gavimo dieną ir palūkanų normą – rezultatas atsiras čia.')
+    clear(result, untouched ? h('p', {class: 'muted'}, 'Įkelkite sutartį arba įrašykite sumą, datą ir normą – rezultatas atsiras čia.')
       : h('ul', {class: 'problems'}, x.problems.map((p) => h('li', null, p))));
     return;
   }
@@ -190,9 +204,9 @@ function recalc() {
       h('tbody', null, c.periods.map((p) => h('tr', {title: p.parts.map((q) => `${money(p.balance)} × ${pct(p.rate)} × ${q.days} d. / ${q.denom}`).join(' + ')},
         h('td', null, p.from), h('td', null, p.to), h('td', {class: 'num'}, String(p.days)), h('td', {class: 'num'}, money(p.balance)), h('td', {class: 'num'}, pct(p.rate)), h('td', {class: 'num'}, money(p.interest))))),
       h('tfoot', null, h('tr', null, h('td', {colspan: '2'}, 'Iš viso'), h('td', {class: 'num'}, String(c.days)), h('td'), h('td'), h('td', {class: 'num'}, money(c.interest)))))),
-    h('p', {class: 'help'}, `Skaičiuojama: likutis × metinė norma × dienos / metų dienos (${BASES[x.basis]}). Nuo ${x.first} iki ${x.asOf} imtinai; grąžinimo diena ${x.includeLastDay ? 'įskaičiuojama' : 'neįskaičiuojama'}. Kiekvieno laikotarpio palūkanos laikomos 1/10 000 cento tikslumu, apvalinama tik bendra suma.`),
+    h('details', null, h('summary', null, 'Kaip skaičiuojama'), h('p', {class: 'help'}, `Likutis × metinė norma × dienos / metų dienos (${BASES[x.basis]}). Nuo ${x.first} iki ${x.asOf} imtinai; grąžinimo diena ${x.includeLastDay ? 'įskaičiuojama' : 'neįskaičiuojama'}. Kiekvieno laikotarpio palūkanos laikomos 1/10 000 cento tikslumu, apvalinama tik bendra suma.`)),
     h('div', {class: 'actions'}, h('button', {type: 'button', class: 'btn primary', id: 'excel', onclick: downloadExcel}, 'Atsisiųsti Excel'), h('button', {type: 'button', class: 'btn', onclick: () => window.print()}, 'Spausdinti'),
-      h('span', {class: 'help', id: 'excel-note'}, 'Excel failas sukuriamas šiame lange – su formulėmis, kad galėtumėte patikrinti.')));
+      h('span', {class: 'help', id: 'excel-note'})));
 }
 
 async function downloadExcel() {
@@ -218,6 +232,7 @@ async function downloadExcel() {
 function reset() {
   for (const k of ['lender', 'borrower', 'contractNo', 'contractDate', 'rate', 'maturity']) f[k].value = '';
   f.currency.value = 'EUR'; f.basis.value = 'actact'; f.lastDay.checked = true; f.asOf.value = today();
+  for (const o of [...f.currency.options].slice(7)) o.remove();
   events = [newEvent()]; forgetFile(); renderEvents(); recalc();
 }
 
@@ -228,19 +243,20 @@ async function checkIsolation() {
   let leaked = false;
   try { await fetch(`/palukanos?patikra=${Date.now()}`, {method: 'HEAD', cache: 'no-store'}); leaked = true; } catch { /* refused, as it must be */ }
   if (leaked) { proof.className = 'proof bad'; proof.textContent = 'Dėmesio: šiame lange siuntimo apsauga neįsijungė. Sutarties nekelkite – pildykite ranka ir praneškite mums.'; }
-  else { proof.className = 'proof ok'; clear(proof, h('strong', null, '✓ Patikrinta: '), 'puslapis ką tik pabandė prisijungti prie serverio, ir jūsų naršyklė tai užblokavo. Taip bus su bet kokiu siuntimu.'); }
+  else { proof.className = 'proof ok'; clear(proof, h('strong', null, '✓ Patikrinta: '), 'naršyklė užblokavo šio puslapio bandymą ką nors išsiųsti.'); }
 }
 
 // ---------------------------------------------------------------- the page
 clear(root,
   h('header', {class: 'top'}, h('div', {class: 'wrap'}, h('h1', null, 'Paskolos palūkanų skaičiuoklė'),
-    h('p', {class: 'lead'}, 'Įkelkite paskolos sutartį arba suveskite sąlygas – gausite palūkanas pagal laikotarpius ir Excel ataskaitą su formulėmis.'))),
+    h('p', {class: 'lead'}, 'Įkelkite sutartį arba suveskite sąlygas – gausite palūkanas ir Excel su formulėmis.'))),
   h('main', {class: 'wrap'},
     h('section', {class: 'privacy', 'aria-label': 'Privatumas'},
       h('h2', null, 'Jūsų sutartis nepalieka šio kompiuterio'),
-      h('p', null, 'Sutartis perskaitoma, palūkanos suskaičiuojamos ir Excel failas sukuriamas ', h('strong', null, 'jūsų naršyklėje'), '. Į mūsų ar kieno nors kito serverį nesiunčiama nieko: nei failas, nei jo tekstas, nei įvesti skaičiai. Dirbtinis intelektas sutarties neskaito.'),
       proof,
-      h('details', null, h('summary', null, 'Kaip tuo įsitikinti pačiam'),
+      h('details', null, h('summary', null, 'Plačiau'),
+        h('p', null, 'Sutartis perskaitoma, palūkanos suskaičiuojamos ir Excel failas sukuriamas ', h('strong', null, 'jūsų naršyklėje'), '. Į mūsų ar kieno nors kito serverį nesiunčiama nieko: nei failas, nei jo tekstas, nei įvesti skaičiai. Dirbtinis intelektas sutarties neskaito.'),
+        h('p', null, h('strong', null, 'Kaip tuo įsitikinti pačiam:')),
         h('ul', null,
           h('li', null, 'Atsidarius puslapiui išjunkite internetą (arba įjunkite lėktuvo režimą) – skaičiuoklė veiks toliau, sutartį perskaitys ir Excel sukurs.'),
           h('li', null, 'Naršyklės kūrėjo įrankiuose (F12 → „Network“) įkėlus sutartį neatsiras nė vienos užklausos.'),
@@ -248,26 +264,25 @@ clear(root,
     h('section', {class: 'card'}, h('h2', null, h('span', {class: 'step'}, '1'), 'Sutartis ', h('span', {class: 'optional'}, 'nebūtina')), drop, fileInput, docBox),
     h('section', {class: 'card'}, h('h2', null, h('span', {class: 'step'}, '2'), 'Paskolos sąlygos'),
       h('div', {class: 'grid'},
+        field('lender', 'Paskolos davėjas', f.lender), field('borrower', 'Paskolos gavėjas', f.borrower), field('contractNo', 'Sutarties Nr.', f.contractNo), field('contractDate', 'Sutarties data', f.contractDate),
         field('rate', 'Metinė palūkanų norma, %', f.rate),
-        field('basis', 'Dienų skaičiavimo bazė', f.basis, 'Jei sutartyje nenurodyta, dažniausiai taikomos faktinės dienos.'),
+        field('currency', 'Valiuta', f.currency),
         field('asOf', 'Skaičiuoti iki (imtinai)', f.asOf),
-        field('maturity', 'Grąžinimo terminas', f.maturity, h('button', {type: 'button', class: 'link-btn', onclick: () => { if (f.maturity.value) { f.asOf.value = f.maturity.value; recalc(); } }}, 'Skaičiuoti iki termino')),
-        field('currency', 'Valiuta', f.currency)),
-      h('label', {class: 'check'}, f.lastDay, h('span', null, 'Įskaičiuoti grąžinimo dieną ', h('span', {class: 'muted'}, '(už dieną, kurią paskola grąžinama, palūkanos dar skaičiuojamos)'))),
-      h('details', {class: 'more'}, h('summary', null, 'Šalys ir sutarties numeris (Excel antraštei)'),
-        h('div', {class: 'grid'}, field('lender', 'Paskolos davėjas', f.lender), field('borrower', 'Paskolos gavėjas', f.borrower), field('contractNo', 'Sutarties Nr.', f.contractNo), field('contractDate', 'Sutarties data', f.contractDate)))),
+        field('maturity', 'Grąžinimo terminas', f.maturity, h('button', {type: 'button', class: 'link-btn', onclick: () => { if (f.maturity.value) { f.asOf.value = f.maturity.value; recalc(); } }}, 'Skaičiuoti iki termino'))),
+      h('details', {class: 'more'}, h('summary', null, 'Papildomi nustatymai'),
+        h('div', {class: 'grid'}, field('basis', 'Dienų skaičiavimo bazė', f.basis, 'Jei sutartyje nenurodyta, dažniausiai taikomos faktinės dienos.')),
+        h('label', {class: 'check', title: 'Už dieną, kurią paskola grąžinama, palūkanos dar skaičiuojamos'}, f.lastDay, h('span', null, 'Įskaičiuoti grąžinimo dieną')))),
     h('section', {class: 'card'}, h('h2', null, h('span', {class: 'step'}, '3'), 'Pinigų judėjimas'),
-      h('p', {class: 'help'}, 'Palūkanos skaičiuojamos nuo dienos, kai pinigai faktiškai gauti, – ne nuo sutarties pasirašymo. Jei paskola išmokėta ar grąžinta dalimis, pridėkite kiekvieną mokėjimą.'),
       eventsBox,
       h('div', {class: 'actions'}, h('button', {type: 'button', class: 'btn', onclick: () => addEvent('disbursement')}, '+ Gavimas'), h('button', {type: 'button', class: 'btn', onclick: () => addEvent('repayment')}, '+ Grąžinimas'),
         h('button', {type: 'button', class: 'btn', onclick: () => addEvent('rate_change')}, '+ Normos pakeitimas'), h('button', {type: 'button', class: 'btn', onclick: () => addEvent('interest_payment')}, '+ Palūkanų mokėjimas'))),
     h('section', {class: 'card'}, h('h2', null, h('span', {class: 'step'}, '4'), 'Rezultatas'), result),
     h('p', {class: 'foot-actions'}, h('button', {type: 'button', class: 'link-btn', onclick: reset}, 'Išvalyti viską'))),
   h('footer', {class: 'wrap foot'},
-    h('p', null, 'Skaičiuoklė pateikia aritmetinį rezultatą pagal jūsų įvestas sąlygas ir nėra teisinė ar mokestinė konsultacija. Sutartį visada patikrinkite pats: automatinis skaitymas gali suklysti.'),
-    h('p', null, 'Tai įrankis iš buhalterinės apskaitos programos ', h('a', {href: '/'}, 'Apskaita'), ', kurioje paskolos, palūkanų priskaitymai ir jų įrašai vedami kartu su visa įmonės apskaita.')));
+    h('p', null, 'Rezultatas – aritmetika pagal jūsų įvestas sąlygas, ne teisinė ar mokestinė konsultacija. Automatinis sutarties skaitymas gali suklysti – patikrinkite.'),
+    h('p', null, 'Įrankis iš apskaitos programos ', h('a', {href: '/'}, 'Apskaita'), '.')));
 
 f.currency.addEventListener('change', renderEvents);
-renderEvents(); showEvidence(); recalc(); checkIsolation();
+renderEvents(); showMarks(); recalc(); checkIsolation();
 // The PDF reader is loaded now, so that an agreement can be read even after the network is switched off.
 warmUp().catch(() => {});

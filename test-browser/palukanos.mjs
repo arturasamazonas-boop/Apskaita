@@ -106,11 +106,24 @@ try {
 
   await step('terms entered by hand: interest by period, to the cent', async () => {
     await page.getByLabel('Metinė palūkanų norma, %').fill('6,5');
+    // The parties and the agreement's number and date are in sight; the day-count basis is folded away.
+    for (const label of ['Paskolos davėjas', 'Paskolos gavėjas', 'Sutarties Nr.', 'Sutarties data']) assert.ok(await page.getByLabel(label).isVisible(), label);
+    assert.equal(await page.getByLabel('Dienų skaičiavimo bazė').isVisible(), false);
+    await page.getByText('Papildomi nustatymai').click();
     await page.getByLabel('Dienų skaičiavimo bazė').selectOption('act365');
     await page.getByLabel('Skaičiuoti iki (imtinai)').fill('2026-12-31');
     const row = page.locator('.event').first();
+    // The agreement's date becomes the payout date until another one is typed.
+    await page.getByLabel('Sutarties data').fill('2026-03-02');
+    assert.equal(await row.getByLabel('Data').inputValue(), '2026-03-02');
+    await page.getByText('Data paimta iš sutarties datos').waitFor();
+    await page.getByLabel('Sutarties data').fill('2026-03-03');
+    assert.equal(await row.getByLabel('Data').inputValue(), '2026-03-03');
     await row.getByLabel('Data').fill('2026-03-10');
     await row.getByLabel('Suma').fill('50 000');
+    assert.equal(await page.getByText('Data paimta iš sutarties datos').isVisible(), false);
+    await page.getByLabel('Sutarties data').fill('2026-03-04');
+    assert.equal(await row.getByLabel('Data').inputValue(), '2026-03-10', 'a date typed by the person is kept');
     // 10 March – 31 December inclusive: 297 days; 50 000 × 6,5 % × 297 / 365 = 2 644,52.
     assert.equal(norm(await tileOf(page, 'Priskaičiuota palūkanų')), '2 644,52 EUR');
     assert.equal(await tileOf(page, 'Dienų'), '297');
@@ -155,7 +168,7 @@ try {
   });
 
   for (const [file, kind] of [['sutartis.docx', 'DOCX'], ['sutartis.pdf', 'PDF']]) {
-    await step(`an agreement (${kind}) is read in the page, offline: its terms fill the form, each with the sentence it came from`, async () => {
+    await step(`an agreement (${kind}) is read in the page, offline: its terms fill the form and are marked with a star; the passages are folded away`, async () => {
       await page.getByRole('button', {name: 'Išvalyti viską'}).click();
       await page.locator('#file').setInputFiles(path.join(tmp, file));
       await page.locator('.doc-head', {hasText: file}).waitFor();
@@ -165,22 +178,36 @@ try {
       assert.equal(await page.getByLabel('Grąžinimo terminas').inputValue(), '2027-03-01');
       assert.equal(await page.locator('.event').first().getByLabel('Suma').inputValue(), '50000,00');
       assert.equal(await page.getByLabel('Valiuta').inputValue(), 'EUR');
-      await page.getByText('Šalys ir sutarties numeris').click();
       assert.equal(await page.getByLabel('Paskolos davėjas').inputValue(), 'UAB „Skolintojas“');
       assert.equal(await page.getByLabel('Paskolos gavėjas').inputValue(), 'UAB „Gavėjas“');
       assert.equal(await page.getByLabel('Sutarties Nr.').inputValue(), 'PS-2026/07');
       assert.equal(await page.getByLabel('Sutarties data').inputValue(), '2026-03-02');
-      assert.match(await page.locator('[data-field=rate] .quote').textContent(), /6,5 % metinės palūkanos/);
+      // A star beside every value that came from the agreement – and none beside the others.
+      for (const key of ['lender', 'borrower', 'contractNo', 'contractDate', 'rate', 'currency', 'maturity']) assert.ok(await page.locator(`[data-field=${key}] .star`).isVisible(), key);
+      assert.equal(await page.locator('[data-field=asOf] .star').isVisible(), false);
       assert.equal(await page.locator('[data-field=rate].from-doc').count(), 1);
-      // The day the money arrived is not in an agreement: asked for, and nothing is calculated without it.
-      await page.getByText(/kai pinigai faktiškai gauti – įrašykite/).waitFor();
-      assert.equal(await page.locator('.tile').count(), 0);
+      assert.equal(await page.locator('.event').first().locator('.star').count(), 2, 'the amount and the payout date');
+      assert.equal(await page.locator('.quote').count(), 0, 'no passages under the fields');
+      // The passages are in one folded list.
+      const quotes = page.locator('details.quotes');
+      assert.equal(await quotes.getAttribute('open'), null);
+      assert.equal(await quotes.locator('dd').first().isVisible(), false);
+      await quotes.locator('summary').click();
+      assert.match(await quotes.textContent(), /Metinė palūkanų norma„[^“]*6,5 % metinės palūkanos/);
+      assert.match(await quotes.textContent(), /Paskolos suma„[^“]*50 000,00 EUR/);
+      // The payout date is the agreement's date until corrected, and says so; the result is there at once.
+      assert.equal(await page.locator('.event').first().getByLabel('Data').inputValue(), '2026-03-02');
+      await page.getByText('Data paimta iš sutarties datos').waitFor();
+      assert.ok(await page.locator('.tile').count() > 0);
       await page.locator('.event').first().getByLabel('Data').fill('2026-03-10');
+      assert.equal(await page.locator('.event').first().locator('.star').count(), 1, 'the corrected date is no longer marked');
+      assert.equal(await page.getByText('Data paimta iš sutarties datos').isVisible(), false);
       await page.getByLabel('Skaičiuoti iki (imtinai)').fill('2026-12-31');
       assert.equal(norm(await tileOf(page, 'Priskaičiuota palūkanų')), '2 644,52 EUR');
       // A value corrected by hand is no longer marked as read from the agreement.
       await page.getByLabel('Metinė palūkanų norma, %').fill('7');
       assert.equal(await page.locator('[data-field=rate].from-doc').count(), 0);
+      assert.equal(await page.locator('[data-field=rate] .star').isVisible(), false);
       await page.getByLabel('Metinė palūkanų norma, %').fill('6,5');
       if (kind === 'PDF') await page.screenshot({path: path.join(shots, '52-palukanos-is-sutarties.png'), fullPage: true});
     });
@@ -213,6 +240,23 @@ try {
     await page.locator('.drop-note.error', {hasText: '.docx arba PDF'}).waitFor();
     assert.equal(await page.getByLabel('Metinė palūkanų norma, %').inputValue(), '6,5');
     assert.equal(norm(await tileOf(page, 'Priskaičiuota palūkanų')), '2 644,52 EUR');
+  });
+
+  await step('the currency is taken from the agreement too, also one that is not in the list', async () => {
+    const usd = 'PASKOLOS SUTARTIS Nr. 5\n2026 m. sausio 5 d.\nPaskolos davėjas suteikia Paskolos gavėjui 120 000 JAV dolerių paskolą. Mokamos 4 % metinės palūkanos.';
+    await page.getByRole('button', {name: 'Išvalyti viską'}).click();
+    await page.locator('#file').setInputFiles({name: 'usd.txt', mimeType: 'text/plain', buffer: Buffer.from(usd, 'utf8')});
+    await page.locator('.doc-head', {hasText: 'usd.txt'}).waitFor();
+    assert.equal(await page.getByLabel('Valiuta').inputValue(), 'USD');
+    assert.ok(await page.locator('[data-field=currency] .star').isVisible());
+    assert.equal(await page.locator('.event').first().locator('.unit').textContent(), 'USD');
+    assert.match(norm(await tileOf(page, 'Negrąžinta paskolos')), /^120 000,00 USD$/);
+    await page.locator('#file').setInputFiles({name: 'dkk.txt', mimeType: 'text/plain', buffer: Buffer.from(usd.replace('120 000 JAV dolerių', '300 000 DKK'), 'utf8')});
+    await page.locator('.doc-head', {hasText: 'dkk.txt'}).waitFor();
+    assert.equal(await page.getByLabel('Valiuta').inputValue(), 'DKK');
+    await page.getByLabel('Valiuta').selectOption('EUR');
+    assert.equal(await page.locator('[data-field=currency] .star').isVisible(), false);
+    await page.screenshot({path: path.join(shots, '54-palukanos-valiuta.png'), fullPage: true});
   });
 
   await step('nothing was requested after the page had loaded, and nothing is kept', async () => {

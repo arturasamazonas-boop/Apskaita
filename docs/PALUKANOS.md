@@ -4,9 +4,10 @@ Atskiras nuo apskaitos programos puslapis visiems: be prisijungimo, be įmonės,
 
 ## Ką daro
 
-- **Sutartis (nebūtina).** Įkėlus paskolos sutartį (PDF su tekstu arba DOCX) atpažįstama paskolos suma ir valiuta, metinė palūkanų norma, dienų skaičiavimo bazė, sutarties data ir numeris, grąžinimo terminas, numatyta išmokėjimo diena, paskolos davėjas ir gavėjas. Prie kiekvienos reikšmės rodoma sutarties vieta, iš kurios ji paimta; užpildyti laukai pažymimi, kol žmogus jų nepataiso.
+- **Sutartis (nebūtina).** Įkėlus paskolos sutartį (PDF su tekstu arba DOCX) atpažįstama paskolos suma ir valiuta, metinė palūkanų norma, dienų skaičiavimo bazė, sutarties data ir numeris, grąžinimo terminas, numatyta išmokėjimo diena, paskolos davėjas ir gavėjas. Iš sutarties paimta reikšmė pažymima žvaigždute ★ (ir geltonu lauku), kol žmogus jos nepataiso; sutarties vietos, iš kurių paimta, surašytos viename suskleistame sąraše po failo pavadinimu. Valiuta imama iš paskolos sumos (EUR, USD, GBP, PLN, CHF, SEK, NOK, DKK, CZK; ir žodžiais – „JAV dolerių“, „zlotų“).
 - **Ranka.** Tą patį galima suvesti be sutarties.
-- **Pinigų judėjimas.** Gavimai (išmokėjimai) dalimis, grąžinimai, normos pakeitimai nuo datos, palūkanų mokėjimai. Palūkanos skaičiuojamos nuo pinigų gavimo dienos, ne nuo sutarties pasirašymo.
+- **Pinigų judėjimas.** Gavimai (išmokėjimai) dalimis, grąžinimai, normos pakeitimai nuo datos, palūkanų mokėjimai. Palūkanos skaičiuojamos nuo pinigų gavimo dienos. Jei sutartyje išmokėjimo diena nenurodyta, į pirmą gavimą įrašoma sutarties data (ir tai parašoma po eilute) – žmogus ją pakeičia, jei pinigai gauti kitą dieną.
+- **Kas paslėpta.** Dienų skaičiavimo bazė ir grąžinimo dienos įskaičiavimas – po „Papildomi nustatymai“; privatumo paaiškinimas – po „Plačiau“; skaičiavimo formulė – po „Kaip skaičiuojama“. Šalys, sutarties numeris ir data matomi iš karto.
 - **Rezultatas.** Priskaičiuota, sumokėta ir likusi mokėti suma, negrąžinta paskolos dalis, lentelė pagal laikotarpius ir Excel ataskaita su formulėmis (ta pati kaip programoje).
 
 Skaitymo taisyklės, skaičiavimas ir Excel ataskaita yra tie patys programos moduliai (`src/loans/contract-parser.mjs`, `interest.mjs`, `interest-report.xlsx.mjs`) – jie pateikiami naršyklei tokie, kokie yra. Dirbtinis intelektas nenaudojamas.

@@ -3,7 +3,8 @@
 // with the text it was read from; nothing is saved until the user confirms it.
 
 const MONTHS = {sausio: 1, vasario: 2, kovo: 3, balandžio: 4, gegužės: 5, birželio: 6, liepos: 7, rugpjūčio: 8, rugsėjo: 9, spalio: 10, lapkričio: 11, gruodžio: 12};
-const CCY = {eur: 'EUR', 'eurų': 'EUR', 'eurai': 'EUR', 'euro': 'EUR', 'eurus': 'EUR', '€': 'EUR', usd: 'USD', gbp: 'GBP', pln: 'PLN'};
+const CCY = {eur: 'EUR', 'eurų': 'EUR', 'eurai': 'EUR', 'euro': 'EUR', 'eurus': 'EUR', '€': 'EUR', usd: 'USD', '$': 'USD', 'jav dolerių': 'USD', 'dolerių': 'USD', gbp: 'GBP', '£': 'GBP', 'svarų': 'GBP', pln: 'PLN', 'zlotų': 'PLN',
+  chf: 'CHF', 'frankų': 'CHF', sek: 'SEK', nok: 'NOK', dkk: 'DKK', czk: 'CZK'};
 const pad = (n) => String(n).padStart(2, '0');
 const validDate = (y, m, d) => { const t = new Date(Date.UTC(y, m - 1, d)); return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? `${y}-${pad(m)}-${pad(d)}` : null; };
 
@@ -38,7 +39,7 @@ const snippet = (text, i, len = 90) => text.slice(Math.max(0, i - 45), i + len).
 
 function amountCandidates(text) {
   const out = [];
-  const re = /(\d{1,3}(?:[  .,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(?:\([^)]{0,120}\)\s*)?(EUR|Eur|eur|eurų|eurai|euro|eurus|€|USD|GBP|PLN)\b|(EUR|€)\s*(\d{1,3}(?:[  .,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)/g;
+  const re = /(\d{1,3}(?:[  .,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(?:\([^)]{0,120}\)\s*)?(EUR|Eur|eur|eurų|eurai|euro|eurus|€|USD|JAV dolerių|dolerių|\$|GBP|svarų|£|PLN|zlotų|CHF|frankų|SEK|NOK|DKK|CZK)(?![A-Za-z])|(EUR|€|USD|\$|GBP|£|PLN|CHF)\s*(\d{1,3}(?:[  .,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)/g;
   for (const m of text.matchAll(re)) {
     const amount = parseAmount(m[1] || m[4]);
     if (!amount || Number(amount) <= 0) continue;
@@ -95,7 +96,7 @@ export function parseLoanContract(text, company = {}) {
   const fields = {}, evidence = {}, warnings = [];
 
   const amounts = amountCandidates(t).filter((a) => a.score > 0).sort((a, b) => b.score - a.score || a.index - b.index);
-  if (amounts[0]) { fields.principal = amounts[0].amount; fields.currency = amounts[0].currency; evidence.principal = snippet(t, amounts[0].index); }
+  if (amounts[0]) { fields.principal = amounts[0].amount; fields.currency = amounts[0].currency; evidence.principal = snippet(t, amounts[0].index); evidence.currency = evidence.principal; }
 
   const rates = rateCandidates(t).filter((r) => r.score >= 3).sort((a, b) => b.score - a.score || a.index - b.index);
   if (rates[0]) {
