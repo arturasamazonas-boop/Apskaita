@@ -1,5 +1,5 @@
 // Dokumentai: secure vault – search (metadata + extracted text), contracts lifecycle, versions, metadata, history.
-import {h, clear, get, post, put, del, upload, pageHeader, section, table, badge, KIND, CONTRACT, STATUS, date, dateTime, toast, showError, guard, select, input, field, pager, debounce, can, openFile, confirmDialog, eur} from '../core.mjs';
+import {h, clear, get, post, put, del, upload, pageHeader, section, table, badge, KIND, CONTRACT, STATUS, date, dateTime, toast, showError, guard, select, input, field, pager, debounce, can, openFile, confirmDialog, eur, tip} from '../core.mjs';
 
 export async function render(main, rest, state) {
   if (rest[0] === 'naujas') return uploadForm(main, state);
@@ -20,7 +20,7 @@ export async function render(main, rest, state) {
   const arch = select([['false', 'Aktyvūs'], ['true', 'Archyvuoti'], ['all', 'Visi']], 'false', {'aria-label': 'Archyvas', onchange: () => { st.archived = arch.value; load(); }});
   clear(main, pageHeader('Dokumentai', can(state.user, 'write') ? h('a', {class: 'btn btn-primary', href: '#/dokumentai/naujas'}, '+ Įkelti dokumentą') : null),
     h('div', {class: 'filters'}, h('div', {class: 'grow'}, q), kind, tag, arch),
-    h('p', {class: 'hint'}, 'Paieškos rezultatai rodomi tik pagal jūsų prieigos teises. Sutarčių vertės neregistruojamos apskaitoje.'), box);
+    tip('Paieškos rezultatai rodomi tik pagal jūsų prieigos teises. Sutarčių vertės neregistruojamos apskaitoje.'), box);
   await load();
 }
 
@@ -52,7 +52,7 @@ async function uploadForm(main, state) {
       const fd = new FormData(); fd.append('workflow', 'vault'); fd.append('meta', JSON.stringify(metaValues(m)));
       [...fileIn.files].forEach((f) => fd.append('files', f, f.name));
       try { const r = await upload('/api/uploads', fd); const ok = r.results.filter((x) => x.status === 'uploaded'); r.results.filter((x) => x.status === 'error').forEach((x) => toast(`${x.name}: ${x.message}`, 'error')); if (ok.length) location.hash = `#/dokumentai/${ok[0].documentId}`; } catch (x) { showError(x); }
-    }}, section('Failai', fileIn, h('p', {class: 'hint'}, 'PDF, DOCX, XLSX, JPG, PNG, TXT, CSV, XML. Originalas saugomas nekeičiamas; tekstas indeksuojamas paieškai.'), h('p', {class: 'issue issue-warning'}, 'Čia saugomi sutartys ir kiti dokumentai – jie nėra registruojami apskaitoje. Pirkimo ar pardavimo sąskaitas įkelkite per ', h('a', {href: '#/pirkimai'}, 'Pirkimai'), ' arba ', h('a', {href: '#/deze'}, 'Dokumentų dėžutę'), ' – ten jos nuskaitomos automatiškai.')), section('Metaduomenys', metaForm(m)), h('button', {class: 'btn btn-primary'}, 'Įkelti')));
+    }}, section('Failai', fileIn, tip('PDF, DOCX, XLSX, JPG, PNG, TXT, CSV, XML. Originalas saugomas nekeičiamas; tekstas indeksuojamas paieškai.'), h('p', {class: 'issue issue-warning'}, 'Čia saugomi sutartys ir kiti dokumentai – jie nėra registruojami apskaitoje. Pirkimo ar pardavimo sąskaitas įkelkite per ', h('a', {href: '#/pirkimai'}, 'Pirkimai'), ' arba ', h('a', {href: '#/deze'}, 'Dokumentų dėžutę'), ' – ten jos nuskaitomos automatiškai.')), section('Metaduomenys', metaForm(m)), h('button', {class: 'btn btn-primary'}, 'Įkelti')));
 }
 
 async function detail(main, id, state) {

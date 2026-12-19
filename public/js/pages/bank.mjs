@@ -1,6 +1,6 @@
 // Bankas ir mokėjimai: accounts, statement import with mapping preview, statements with balance checks,
 // transaction review with evidence-based allocation editor, advances.
-import {h, clear, get, post, put, upload, pageHeader, section, table, badge, TX, eur, money, date, dateTime, toast, showError, guard, select, input, field, pager, debounce, can, modal, promptDialog, openFile} from '../core.mjs';
+import {h, clear, get, post, put, upload, pageHeader, section, table, badge, TX, eur, money, date, dateTime, toast, showError, guard, select, input, field, pager, debounce, can, modal, promptDialog, openFile, tip} from '../core.mjs';
 
 const TABS = [['', 'Operacijos'], ['israsai', 'Išrašai'], ['importas', 'Importuoti išrašą'], ['avansai', 'Avansai'], ['saskaitos', 'Banko sąskaitos']];
 const tabs = (cur) => h('div', {class: 'tabs'}, TABS.map(([k, t]) => h('a', {class: ['tab', cur === k && 'active'], href: `#/bankas${k ? '/' + k : ''}`}, t)));
@@ -54,7 +54,7 @@ async function transactions(main, state) {
       if (r) { toast(`Peržiūrėta ${r.checked} operacijų, paruošta tvirtinti ${r.ready}.`, 'ok'); load(); }
     }}, 'Pasiūlyti iš naujo') : null);
   clear(main, pageHeader('Bankas ir mokėjimai'), tabs(''), h('div', {class: 'filters'}, field('Rodyti', sSel), field('Paieška', q)),
-    h('p', {class: 'hint'}, 'Importuotos operacijos laikomos atskirai nuo apskaitos įrašų. Įrašas sukuriamas tik patvirtinus paskirstymą. Paruoštus pasiūlymus (be klaidų) galima pažymėti ir patvirtinti kartu.'), bulk, box);
+    tip('Importuotos operacijos laikomos atskirai nuo apskaitos įrašų. Įrašas sukuriamas tik patvirtinus paskirstymą. Paruoštus pasiūlymus (be klaidų) galima pažymėti ir patvirtinti kartu.'), bulk, box);
   await load();
 }
 
@@ -195,7 +195,7 @@ async function importView(main, state) {
 
 async function advances(main, state) {
   const rows = await get('/api/bank/advances');
-  clear(main, pageHeader('Bankas ir mokėjimai'), tabs('avansai'), h('p', {class: 'hint'}, 'Gauti / sumokėti avansai ir permokos tarpinėse sąskaitose. Pritaikius sąskaitai, pinigų judėjimas antrą kartą neregistruojamas.'),
+  clear(main, pageHeader('Bankas ir mokėjimai'), tabs('avansai'), tip('Gauti / sumokėti avansai ir permokos tarpinėse sąskaitose. Pritaikius sąskaitai, pinigų judėjimas antrą kartą neregistruojamas.'),
     table([{label: 'Data', render: (a) => date(a.booking_date)}, {label: 'Mokėtojas', render: (a) => a.counterparty_name || a.payer}, {label: 'Tipas', key: 'kind'}, {label: 'Suma', num: true, render: (a) => money(a.amount)}, {label: 'Likutis', num: true, render: (a) => money(a.remaining)},
       {label: '', render: (a) => (can(state.user, 'approve') ? h('button', {class: 'btn btn-small', onclick: () => applyDialog(a)}, 'Pritaikyti sąskaitai') : '')}], rows, {empty: 'Nepritaikytų avansų nėra.'}));
   async function applyDialog(a) {

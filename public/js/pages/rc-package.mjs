@@ -1,5 +1,5 @@
 // Finansinių ataskaitų rinkinys Registrų centrui: forms by company size, RC checks, the set as one PDF, line data for the RC e-form.
-import {h, clear, get, pageHeader, section, guard, select, input, field, toast, today, apiUrl} from '../core.mjs';
+import {h, clear, get, pageHeader, section, guard, select, input, field, toast, today, apiUrl, tip} from '../core.mjs';
 
 const nf0 = new Intl.NumberFormat('lt-LT', {maximumFractionDigits: 0});
 const plain = (v) => (v === null || v === undefined || v === '' ? '' : String(Number(v) === 0 ? 0 : v).replace(/\.00$/, '').replace('.', ','));
@@ -57,7 +57,7 @@ export async function render(main) {
     h('button', {class: 'btn btn-primary', onclick: () => dl('pdf')}, '⇩ Rinkinio PDF'),
     h('button', {class: 'btn', onclick: () => dl('xlsx')}, '⇩ XLSX (RC formai)'),
     h('button', {class: 'btn', onclick: () => dl('csv')}, '⇩ CSV')),
-  h('p', {class: 'hint'}, 'Metinis finansinių ataskaitų rinkinys pagal VAS formas: kurias formas teikti pagal įmonės dydį, Registrų centro el. formos patikros, visas rinkinys vienu PDF tvirtinimui ir prisegimui, sumos eurais RC formos pildymui. Programa rinkinio RC nepateikia – tai daroma RC savitarnoje.'),
+  tip('Metinis finansinių ataskaitų rinkinys pagal VAS formas: kurias formas teikti pagal įmonės dydį, Registrų centro el. formos patikros, visas rinkinys vienu PDF tvirtinimui ir prisegimui, sumos eurais RC formos pildymui. Programa rinkinio RC nepateikia – tai daroma RC savitarnoje.'),
   section(null, h('div', {class: 'form-grid'}, field('Finansiniai metai', year), field('Įmonės kategorija', category), field('Rinkinio Nr. (PDF)', number))),
   out);
   await load();

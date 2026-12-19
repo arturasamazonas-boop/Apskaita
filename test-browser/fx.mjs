@@ -20,7 +20,7 @@ try {
   await page.goto(t.base + '/#/apzvalga'); await page.waitForSelector('.menubar');
   await page.click('.menu-top:text("Finansai")');
   await page.getByRole('menuitem', {name: 'Valiutų kursai', exact: true}).click();
-  await page.waitForSelector('h1:text("Valiutų kursai")');
+  await page.waitForSelector('h1:has-text("Valiutų kursai")');
   await page.fill('input.date-input >> nth=0', '2026-10-01'); await page.fill('input.date-input >> nth=1', '2026-10-01'); await page.dispatchEvent('input.date-input >> nth=1', 'change');
   await page.click('button:text("Gauti iš Lietuvos banko")');
   await page.waitForSelector('td:text("1.1298")');

@@ -1,6 +1,6 @@
 // Palūkanos: loan agreements with interest calculated to a chosen date, from the day the money arrived.
 // Terms come from an uploaded / stored agreement (read automatically, confirmed by the user) or are typed in.
-import {h, clear, get, post, put, del, upload, pageHeader, section, table, money, date, guard, select, input, field, can, today, toast, showError, confirmDialog, modal, promptDialog, api} from '../core.mjs';
+import {h, clear, get, post, put, del, upload, pageHeader, section, table, money, date, guard, select, input, field, can, today, toast, showError, confirmDialog, modal, promptDialog, api, tip} from '../core.mjs';
 
 const DIR = {received: 'Gauta paskola', granted: 'Suteikta paskola'};
 const EVENT = {disbursement: 'Išmokėta (pinigai gauti)', repayment: 'Grąžinta paskolos dalis', rate_change: 'Palūkanų normos pakeitimas', interest_payment: 'Sumokėtos palūkanos'};
@@ -35,7 +35,7 @@ function dropZone() {
     onclick: () => fileIn.click(), onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileIn.click(); } },
     ondragover: (e) => { e.preventDefault(); zone.classList.add('over'); }, ondragleave: () => zone.classList.remove('over'),
     ondrop: (e) => { e.preventDefault(); zone.classList.remove('over'); readContract(e.dataTransfer.files[0]); }},
-  fileIn, h('strong', null, '⇪ Nutempkite paskolos sutartį čia arba spustelėkite'), h('span', {class: 'hint'}, 'PDF, DOCX arba nuotrauka (JPG, PNG). Sutartis išsaugoma dokumentų saugykloje, o sąlygos perskaitomos automatiškai.'));
+  fileIn, h('strong', null, '⇪ Nutempkite paskolos sutartį čia arba spustelėkite'), tip('PDF, DOCX arba nuotrauka (JPG, PNG). Sutartis išsaugoma dokumentų saugykloje, o sąlygos perskaitomos automatiškai.'));
   return zone;
 }
 
@@ -67,7 +67,7 @@ async function list(main, state) {
     d.items.length ? h('p', {class: 'total-line'}, `Iki ${d.asOf}: mokėtinos palūkanos (gautos paskolos) `, h('strong', null, sum('received', 'due')),
       `; gautinos palūkanos (suteiktos paskolos) `, h('strong', null, sum('granted', 'due')), '.') : null,
     d.items.length && approve ? h('div', {class: 'actions-left'}, h('button', {class: 'btn', onclick: () => accrueAll(d.asOf)}, `Kaupti palūkanas DK iki ${d.asOf}`),
-      h('span', {class: 'hint'}, ' Kiekvienai paskolai – atskiras įrašas (gautos: D 6802 / K 491, suteiktos: D 292 / K 5802), kaupiama palūkanų dalis, dar neužregistruota DK. Taikoma kiekvienos paskolos grąžinimo dienos nuostata.')) : null);
+      tip(' Kiekvienai paskolai – atskiras įrašas (gautos: D 6802 / K 491, suteiktos: D 292 / K 5802), kaupiama palūkanų dalis, dar neužregistruota DK. Taikoma kiekvienos paskolos grąžinimo dienos nuostata.')) : null);
   };
   const accrueAll = (d) => guard(async () => {
     if (!await confirmDialog('Palūkanų kaupimas', `Užregistruoti visų galiojančių paskolų palūkanų kaupimą DK iki ${d}?`, 'Registruoti')) return;
@@ -87,7 +87,7 @@ async function list(main, state) {
   [asOf, lastDay].forEach((x) => x.addEventListener('change', () => guard(load)));
   clear(main, pageHeader('Palūkanos', write ? h('a', {class: 'btn', href: '#/palukanos/nauja', onclick: () => { draft = null; }}, '+ Paskola ranka') : null),
     write ? dropZone() : null,
-    h('p', {class: 'hint'}, 'Palūkanos skaičiuojamos nuo pinigų gavimo (įkritimo į sąskaitą) dienos, ne nuo sutarties pasirašymo. Grąžinta suma palūkanų nebeneša nuo kitos dienos, jei pažymėta „įskaičiuoti grąžinimo dieną“, kitaip – nuo grąžinimo dienos.'),
+    tip('Palūkanos skaičiuojamos nuo pinigų gavimo (įkritimo į sąskaitą) dienos, ne nuo sutarties pasirašymo. Grąžinta suma palūkanų nebeneša nuo kitos dienos, jei pažymėta „įskaičiuoti grąžinimo dieną“, kitaip – nuo grąžinimo dienos.'),
     section(null, h('div', {class: 'filters'}, field('Skaičiuoti iki', asOf), h('label', {class: 'check'}, lastDay, ` ${lastDayLabel}`)), out),
     cand, calculator(state));
   await Promise.all([load(), loadCand()]);
@@ -104,7 +104,7 @@ function reportDialog(l) {
     const a = h('a', {href: URL.createObjectURL(await res.blob()), download: name});
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); m.close();
   }); }},
-  h('p', {class: 'hint'}, 'Operacijos, likučiai, dienos, suma, nuo kurios skaičiuojamos palūkanos, norma ir palūkanos – kiekvieną laikotarpį iki metų pabaigos ir kiekvienų metų stulpelyje, su sumomis. Excel formulės išsaugomos, todėl lentelę galima tikrinti ir papildyti.'),
+  tip('Operacijos, likučiai, dienos, suma, nuo kurios skaičiuojamos palūkanos, norma ir palūkanos – kiekvieną laikotarpį iki metų pabaigos ir kiekvienų metų stulpelyje, su sumomis. Excel formulės išsaugomos, todėl lentelę galima tikrinti ir papildyti.'),
   h('div', {class: 'form-grid'}, field('Nuo', from), field('Iki (imtinai)', to)),
   h('div', {class: 'actions'}, h('button', {class: 'btn btn-primary'}, 'Atsisiųsti Excel'))));
 }
@@ -170,7 +170,7 @@ async function form(main, state) {
         fld('Sutarties Nr.', f.contract_no, 'contractNo'), fld('Sutarties data', f.contract_date, 'contractDate'), fld('Grąžinti iki', f.maturity_date, 'maturityDate'))),
       section('Suma ir palūkanos', h('div', {class: 'form-grid'}, fld('Paskolos suma', f.principal, 'principal'), field('Valiuta', f.currency), fld('Palūkanos, % per metus', f.annual_rate, 'rate'),
         h('label', {class: 'check'}, f.rate_variable, ' Kintamos (bazinė norma + marža)'), fld('Dienų skaičiavimo bazė', f.basis, 'basis'), h('label', {class: 'check'}, f.include_last_day, ` Pagal nutylėjimą ${lastDayLabel.toLowerCase()}`))),
-      section('Pinigų gavimas', h('p', {class: 'hint'}, 'Palūkanos skaičiuojamos nuo dienos, kai pinigai įkrito į sąskaitą (suteiktos paskolos – kai išmokėti). Pasirinkite banko operaciją arba įrašykite datą.'),
+      section('Pinigų gavimas', tip('Palūkanos skaičiuojamos nuo dienos, kai pinigai įkrito į sąskaitą (suteiktos paskolos – kai išmokėti). Pasirinkite banko operaciją arba įrašykite datą.'),
         matches.length ? h('div', {class: 'stack'}, h('strong', null, 'Banko operacijos, panašios į paskolos išmokėjimą:'), matches) : null,
         d.evidence?.plannedDisbursement ? ev('plannedDisbursement') : null,
         h('div', {class: 'form-grid'}, field('Pinigų gavimo diena', f.disb_date), field('Gauta suma', f.disb_amount, 'Jei paskola išmokėta dalimis – kitas dalis pridėkite paskolos kortelėje'))),
@@ -215,7 +215,7 @@ async function card(main, id, state) {
         section(`Palūkanos iki ${c.asOf}`, h('dl', {class: 'dl'}, h('dt', null, 'Pinigai gauti'), h('dd', null, date(c.firstDisbursement)), h('dt', null, 'Paskolos likutis'), h('dd', null, `${money(c.balance)} ${l.currency}`),
           h('dt', null, 'Dienų'), h('dd', null, String(c.days)), h('dt', null, 'Priskaičiuota palūkanų'), h('dd', null, h('strong', {class: 'big'}, `${money(c.interest)} ${l.currency}`)),
           h('dt', null, 'Sumokėta palūkanų'), h('dd', null, money(c.paid)), h('dt', null, 'Liko mokėti'), h('dd', null, h('strong', null, `${money(c.due)} ${l.currency}`))))),
-      section('Skaičiavimas pagal laikotarpius', periodsTable(c), h('p', {class: 'hint'}, `Kiekvieno laikotarpio palūkanos = likutis × norma × dienos / ${l.basis === 'act360' || l.basis === '30e360' ? 360 : l.basis === 'actact' ? '365 arba 366' : 365}. Suma suapvalinama iki cento tik pabaigoje.`)),
+      section('Skaičiavimas pagal laikotarpius', periodsTable(c), tip(`Kiekvieno laikotarpio palūkanos = likutis × norma × dienos / ${l.basis === 'act360' || l.basis === '30e360' ? 360 : l.basis === 'actact' ? '365 arba 366' : 365}. Suma suapvalinama iki cento tik pabaigoje.`)),
       accrualSection(l),
       section('Pinigų judėjimas ir pakeitimai', table([{label: 'Data', render: (e) => date(e.event_date)}, {label: 'Įvykis', render: (e) => EVENT[e.kind]},
         {label: 'Suma / norma', num: true, render: (e) => (e.kind === 'rate_change' ? pct(e.rate) : money(e.amount))}, {label: 'Banko operacija', render: (e) => (e.bank_transaction_id ? h('a', {href: `#/bankas/tx/${e.bank_transaction_id}`}, `#${e.bank_transaction_id}`) : '')},
@@ -233,7 +233,7 @@ async function card(main, id, state) {
     const a = l.accrual, approve = can(state.user, 'approve');
     const sign = Number(a.amount) < 0;
     return section('Palūkanų kaupimas DK',
-      h('p', {class: 'hint'}, `Kaupiama palūkanų dalis, dar neužregistruota DK: apskaičiuotos palūkanos iki pasirinktos datos (${a.includeLastDay ? 'su' : 'be'} grąžinimo / paskutinės dienos – pagal paskolos nuostatą) minus jau sukauptos. Sąskaitas galima pakeisti „Keisti sąlygas“ arba Nustatymai → Kontavimo susiejimai.`),
+      tip(`Kaupiama palūkanų dalis, dar neužregistruota DK: apskaičiuotos palūkanos iki pasirinktos datos (${a.includeLastDay ? 'su' : 'be'} grąžinimo / paskutinės dienos – pagal paskolos nuostatą) minus jau sukauptos. Sąskaitas galima pakeisti „Keisti sąlygas“ arba Nustatymai → Kontavimo susiejimai.`),
       h('dl', {class: 'dl'}, h('dt', null, `Apskaičiuota iki ${a.asOf} imtinai`), h('dd', null, h('span', {title: 'Kaupiant DK pasirinkta diena įskaičiuojama visada (mėnesio paskutinė diena priklauso tam mėnesiui), todėl suma gali būti 1 dienos palūkanomis didesnė nei viršuje, jei grąžinimo diena neįskaičiuojama.'}, money(a.interestTotal))), h('dt', null, 'Jau sukaupta DK'), h('dd', null, `${money(a.booked)}${a.lastAccrual ? ` (iki ${a.lastAccrual})` : ''}`),
         h('dt', null, 'Bus užregistruota'), h('dd', null, a.blockers.length ? '—' : h('strong', null, `D ${a.debit} ${a.debitName} / K ${a.credit} ${a.creditName}: ${money(a.amountEur)} €${sign ? ' (koregavimas)' : ''}${a.fxRate ? ` (${money(a.amount)} ${l.currency} / ${a.fxRate})` : ''}, laikotarpis ${a.from || '—'} – ${a.asOf}`))),
       a.blockers.length ? h('p', {class: 'hint'}, a.blockers.join(' ')) : approve ? h('button', {class: 'btn btn-primary', onclick: () => guard(async () => {

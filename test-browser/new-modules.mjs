@@ -27,7 +27,7 @@ try {
   await page.goto(t.base + '/#/apzvalga'); await page.waitForSelector('.menubar');
   // Fixed asset card → depreciation run → register.
   await menu(page, 'Turtas', 'Nauja turto kortelė');
-  await page.waitForSelector('h1:text("Nauja ilgalaikio turto kortelė")');
+  await page.waitForSelector('h1:has-text("Nauja ilgalaikio turto kortelė")');
   await page.getByLabel('Inventorinis Nr.').fill('IT-1');
   await page.getByLabel('Pavadinimas', {exact: true}).fill('Kompiuteris');
   await page.selectOption('select >> nth=0', '1240');
@@ -35,11 +35,11 @@ try {
   await page.getByLabel('Įsigijimo savikaina, €').fill('1200');
   await page.getByLabel('Naudingo tarnavimo laikas, mėn.').fill('36');
   await page.click('button:text("Sukurti kortelę")');
-  await page.waitForSelector('h1:text("IT-1 Kompiuteris")');
+  await page.waitForSelector('h1:has-text("IT-1 Kompiuteris")');
   assert.match(await page.textContent('.cards'), /33,33/);
   if (out) await page.screenshot({path: `${out}/asset-card.png`, fullPage: true});
   await menu(page, 'Turtas', 'Nusidėvėjimo skaičiavimas');
-  await page.waitForSelector('h1:text("Nusidėvėjimo skaičiavimas")');
+  await page.waitForSelector('h1:has-text("Nusidėvėjimo skaičiavimas")');
   await page.fill('input[type=month]', '2025-02'); await page.dispatchEvent('input[type=month]', 'change');
   await page.click('button:text("Skaičiuoti ir kontuoti 2025-02")');
   await page.waitForSelector('text=Už 2025-02 nusidėvėjimas jau paskaičiuotas.');
@@ -48,7 +48,7 @@ try {
   if (out) await page.screenshot({path: `${out}/assets.png`, fullPage: true});
   // Year-end closing.
   await page.goto(t.base + '/#/metu-uzdarymas');
-  await page.waitForSelector('h1:text("Metų uždarymas")');
+  await page.waitForSelector('h1:has-text("Metų uždarymas")');
   await page.fill('input[type=number]', '2025'); await page.dispatchEvent('input[type=number]', 'change');
   await page.click('button:text("Uždaryti 2025 m.")');
   await page.click('.modal button.btn-primary');
@@ -62,7 +62,7 @@ try {
   if (out) await page.screenshot({path: `${out}/payments.png`, fullPage: true});
   // GPM313.
   await menu(page, 'Atlyginimai', 'GPM313 deklaracija (EDS forma)');
-  await page.waitForSelector('h1:text("GPM313 mėnesinė pajamų mokesčio deklaracija")');
+  await page.waitForSelector('h1:has-text("GPM313 mėnesinė pajamų mokesčio deklaracija")');
   await page.fill('input[type=month]', '2026-10'); await page.dispatchEvent('input[type=month]', 'change');
   await page.waitForFunction(() => [...document.querySelectorAll('.eds-field[data-field="G5"] .eds-ch')].map((e) => e.textContent).join('') === '200000');
   if (out) await page.screenshot({path: `${out}/gpm313.png`, fullPage: true});

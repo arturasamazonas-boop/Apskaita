@@ -1,5 +1,5 @@
 // Kasa: kasos pajamų (KPO) ir išlaidų (KIO) orderiai, kasos knyga.
-import {h, clear, get, post, put, del, pageHeader, section, table, money, date, dateTime, guard, select, input, field, can, today, toast, badge, promptDialog, confirmDialog, apiUrl} from '../core.mjs';
+import {h, clear, get, post, put, del, pageHeader, section, table, money, date, dateTime, guard, select, input, field, can, today, toast, badge, promptDialog, confirmDialog, apiUrl, tip} from '../core.mjs';
 
 const KIND = {receipt: 'Kasos pajamų orderis (KPO)', payment: 'Kasos išlaidų orderis (KIO)'};
 const PURPOSE = {
@@ -73,7 +73,7 @@ async function newOrder(main, kind, state, edit = null) {
     clear(extra, p === 'invoice' ? field('Sąskaita', f.invoice) : null, p === 'advance' ? [field('Kontrahento paieška', f.cpSearch), field('Kontrahentas', f.cp)] : null,
       p === 'accountable' ? field('Atskaitingas asmuo', f.employee, 'Sąskaita 2445 „Iš atskaitingų asmenų gautinos sumos“') : null,
       p === 'other' ? field('Korespondencinė sąskaita', f.account) : null,
-      p === 'bank' ? h('p', {class: 'hint'}, 'Kontuojama per 273 „Pinigai kelyje“; banko išraše tą operaciją pažymėkite kaip pervedimą tarp savo sąskaitų.') : null);
+      p === 'bank' ? tip('Kontuojama per 273 „Pinigai kelyje“; banko išraše tą operaciją pažymėkite kaip pervedimą tarp savo sąskaitų.') : null);
   };
   f.purpose.addEventListener('change', drawExtra);
   const submit = (e) => guard(async () => {
@@ -90,7 +90,7 @@ async function newOrder(main, kind, state, edit = null) {
     section(null, h('form', {onsubmit: submit},
       h('div', {class: 'form-grid'}, field('Data', f.date), field('Operacija', f.purpose), field('Suma, €', f.amount), cashAccounts.length > 1 || edit ? field('Kasa', f.cash) : null), extra,
       h('div', {class: 'form-grid'}, field(kind === 'receipt' ? 'Gauta iš' : 'Išmokėta (kam)', f.personName), field('Kodas', f.personCode), field('Pagrindas', f.basis), field('Priedai', f.attachment)),
-      h('p', {class: 'hint'}, `Numeris (${kind === 'receipt' ? 'KPO' : 'KIO'}) suteikiamas išsaugant. ${kind === 'payment' ? 'Išmokėti galima tik tiek, kiek kasoje yra tos dienos pabaigoje. ' : ''}Atsiskaitymai grynaisiais virš 5 000 € pagal vieną sandorį ribojami.`),
+      tip(`Numeris (${kind === 'receipt' ? 'KPO' : 'KIO'}) suteikiamas išsaugant. ${kind === 'payment' ? 'Išmokėti galima tik tiek, kiek kasoje yra tos dienos pabaigoje. ' : ''}Atsiskaitymai grynaisiais virš 5 000 € pagal vieną sandorį ribojami.`),
       h('button', {class: 'btn btn-primary'}, edit ? 'Išsaugoti pataisymą' : 'Registruoti ir kontuoti'))));
   drawExtra();
   await Promise.all([loadInvoices(), loadCp()]);
@@ -141,6 +141,6 @@ async function book(main) {
   };
   [from, to].forEach((x) => x.addEventListener('change', () => guard(load)));
   clear(main, pageHeader('Kasos knyga'), tabs('knyga'), section(null, h('div', {class: 'filters'}, field('Nuo', from), field('Iki', to)),
-    h('p', {class: 'hint'}, 'Visi 272 „Kasa“ sąskaitos judėjimai pagal dienas: kasos orderiai ir kiti įrašai su kasa.')), out);
+    tip('Visi 272 „Kasa“ sąskaitos judėjimai pagal dienas: kasos orderiai ir kiti įrašai su kasa.')), out);
   await load();
 }

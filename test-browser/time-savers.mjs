@@ -30,18 +30,18 @@ try {
   await page.goto(t.base + '/#/apzvalga'); await page.waitForSelector('.menubar');
   // Director's view from the toolbar.
   await page.click('.toolbar a:text("Vadovo suvestinė")');
-  await page.waitForSelector('h1:text("Vadovo suvestinė")');
+  await page.waitForSelector('h1:has-text("Vadovo suvestinė")');
   await page.waitForSelector('.chart svg rect');
   assert.equal(await page.locator('.cards .stat').count(), 8);
-  assert.match(await page.textContent('section:has(h2:text("Pelnas (nuostoliai) pagal mėnesius"))'), /Bendroji marža/);
-  assert.equal(await page.locator('section:has(h2:text("Pinigų srautų prognozė")) tbody tr').count(), 8);
+  assert.match(await page.textContent('section:has(h2:has-text("Pelnas (nuostoliai) pagal mėnesius"))'), /Bendroji marža/);
+  assert.equal(await page.locator('section:has(h2:has-text("Pinigų srautų prognozė")) tbody tr').count(), 8);
   const [x] = await Promise.all([page.waitForEvent('download'), page.click('button:text("Atsisiųsti XLSX")')]);
   assert.match(x.suggestedFilename(), /valdymo-pn-\d{4}\.xlsx/);
   if (out) await page.screenshot({path: `${out}/vadovas.png`, fullPage: true});
   // Month-close checklist from the menu.
   await page.click('.menu-top:text("Servisas")');
   await page.getByRole('menuitem', {name: 'Mėnesio uždarymas (kontrolinis sąrašas)'}).click();
-  await page.waitForSelector('h1:text("Mėnesio uždarymas")');
+  await page.waitForSelector('h1:has-text("Mėnesio uždarymas")');
   await page.fill('input[type=month]', `${year}-01`); await page.dispatchEvent('input[type=month]', 'change');
   await page.waitForSelector('.checklist li:has-text("PVM už")');
   assert.ok(await page.locator('.check-error').count() >= 1, 'open bank operation is listed');
@@ -54,7 +54,7 @@ try {
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => !/menesio-uzdarymas/.test(location.hash));
   // Bank: select ready proposals and approve them together.
-  await page.goto(t.base + '/#/bankas'); await page.waitForSelector('h1:text("Bankas ir mokėjimai")');
+  await page.goto(t.base + '/#/bankas'); await page.waitForSelector('h1:has-text("Bankas ir mokėjimai")');
   await page.click('button:text("Pasiūlyti iš naujo")');
   await page.waitForSelector('.toast');
   await page.click('button:text("Pažymėti visus paruoštus")');

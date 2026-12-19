@@ -1,6 +1,6 @@
 // Ataskaitos: financial statements from the ledger, registers, aging, sales, drill-down, CSV/XLSX export, i.SAF, journal.
 import {isafView} from '../lib/isaf-view.mjs';
-import {h, clear, get, post, put, del, confirmDialog, api, pageHeader, section, table, money, date, dateTime, guard, select, input, field, can, modal, toast, yearStart, monthStart, today, debounce, promptDialog} from '../core.mjs';
+import {h, clear, get, post, put, del, confirmDialog, api, pageHeader, section, table, money, date, dateTime, guard, select, input, field, can, modal, toast, yearStart, monthStart, today, debounce, promptDialog, tip} from '../core.mjs';
 
 const REPORTS = [
   ['pelnas', 'profit-loss', 'Pelnas (nuostoliai) pagal sąskaitas', 'period'], ['balansas', 'balance-sheet', 'Balansas pagal sąskaitas', 'asOf'], ['bandomasis', 'trial-balance', 'Bandomasis balansas', 'period'],
@@ -69,7 +69,7 @@ async function reportView(body, [key, name, title, mode], rest, state) {
   if (mode === 'ledger') f.account.addEventListener('input', debounce(() => { ledgerLimit = 500; guard(load); }, 350));
   clear(body, h('div', {class: 'filters'}, inputs, accList, h('button', {class: 'btn btn-primary', onclick: () => { ledgerLimit = 500; guard(load); }}, 'Rodyti'), exportBtn('csv'), exportBtn('xlsx'),
     mode === 'ledger' && can(state?.user, 'approve') ? h('button', {class: 'btn', onclick: () => entryEditor(null, {onDone: () => guard(load)})}, '+ Naujas įrašas') : null),
-  mode === 'ledger' ? h('p', {class: 'hint'}, 'Spustelėkite įrašo numerį – atsidarys operacija, kurią galima pataisyti arba ištrinti. Kas buvo iki pakeitimo, lieka audito žurnale.') : null, out);
+  mode === 'ledger' ? tip('Spustelėkite įrašo numerį – atsidarys operacija, kurią galima pataisyti arba ištrinti. Kas buvo iki pakeitimo, lieka audito žurnale.') : null, out);
   await load();
 }
 
@@ -90,7 +90,7 @@ async function entryModal(id, {state = null, onChange = () => {}} = {}) {
       manual || e.source_type === 'reversal' ? h('button', {class: 'btn btn-danger', onclick: async () => {
         if (!(await confirmDialog(`Ištrinti įrašą #${e.id}?`, 'Įrašas bus pašalintas iš didžiosios knygos (kartu su jo atšaukimo įrašu, jei toks yra). Jo turinys liks tik audito žurnale.', 'Ištrinti'))) return;
         if (await guard(() => del(`/api/journal/${e.id}`), 'Įrašas ištrintas.')) { m.close(); onChange(); }
-      }}, 'Ištrinti') : h('span', {class: 'hint'}, 'Iš dokumento sukurtas įrašas trinamas ištrinant patį dokumentą.')) : null), {wide: true});
+      }}, 'Ištrinti') : tip('Iš dokumento sukurtas įrašas trinamas ištrinant patį dokumentą.')) : null), {wide: true});
 }
 
 /** New manual entry (entry = null) or an existing entry changed in place. */
@@ -152,10 +152,10 @@ async function isaf(body, state) {
         toast('Failas sugeneruotas ir išsaugotas dokumentuose. Pateikite jį VMI i.SAF sistemoje.', 'ok');
       })}, 'Atsisiųsti XML') : null,
       h('h2', {class: 'isaf-title'}, 'Registrų peržiūra – kaip duomenys bus matomi VMI i.SAF'),
-      h('p', {class: 'hint'}, 'Rodoma tiesiai iš sugeneruoto XML failo: kiekviena eilutė – viena DocumentTotal (PVM kodas) dalis; laukai ir jų eiliškumas pagal i.SAF 1.2 specifikaciją.'),
+      tip('Rodoma tiesiai iš sugeneruoto XML failo: kiekviena eilutė – viena DocumentTotal (PVM kodas) dalis; laukai ir jų eiliškumas pagal i.SAF 1.2 specifikaciją.'),
       isafView(r.xml));
   };
-  clear(body, h('h2', null, 'i.SAF (VMI) eksportas'), h('p', {class: 'hint'}, 'Formuojama pagal i.SAF 1.2 specifikaciją ir tikrinama pagal XSD. Eksportas nėra pateikimas – failą įkelkite į VMI i.SAF sistemą patys. Juridiniams asmenims – iki kito mėnesio 20 d.'),
+  clear(body, h('h2', null, 'i.SAF (VMI) eksportas'), tip('Formuojama pagal i.SAF 1.2 specifikaciją ir tikrinama pagal XSD. Eksportas nėra pateikimas – failą įkelkite į VMI i.SAF sistemą patys. Juridiniams asmenims – iki kito mėnesio 20 d.'),
     h('div', {class: 'filters'}, field('Nuo', from), field('Iki', to), field('Duomenys', type), h('button', {class: 'btn btn-primary', onclick: () => guard(check)}, 'Tikrinti')), out);
 }
 
@@ -203,7 +203,7 @@ async function journal(body, state) {
     }}, h('div', {class: 'form-grid'}, field('Data', dt), field('Aprašymas', desc), field('Tipas', kind)),
     h('table', {class: 'grid'}, h('thead', null, h('tr', null, ['Sąskaita', 'Debetas', 'Kreditas', 'Pastaba'].map((t) => h('th', null, t)))), linesBox),
     h('div', {class: 'actions'}, h('button', {type: 'button', class: 'btn btn-small', onclick: addLine}, '+ Eilutė'), h('button', {class: 'btn btn-primary'}, 'Registruoti')),
-    h('p', {class: 'hint'}, 'Debetas turi būti lygus kreditui. Užregistruotą įrašą galima pataisyti ar ištrinti: spustelėkite jį sąraše.'))) : null,
+    tip('Debetas turi būti lygus kreditui. Užregistruotą įrašą galima pataisyti ar ištrinti: spustelėkite jį sąraše.'))) : null,
     list);
   await load();
 }
@@ -223,7 +223,7 @@ async function cogs(body, state) {
       table([{label: 'Kodas', key: 'sku'}, {label: 'Prekė', key: 'name'}, {label: 'Parduota', num: true, render: (r) => `${Number(r.quantity)} ${r.unit || ''}`},
         {label: 'Vid. savikaina', num: true, render: (r) => (r.unitCost === null ? '—' : money(r.unitCost))}, {label: 'Šaltinis', render: (r) => ({average: 'pirkimų vidurkis', card: 'kortelės kaina', none: 'nežinoma'}[r.source])},
         {label: 'Savikaina', num: true, render: (r) => (r.amount === null ? '—' : money(r.amount))}], c.rows, {empty: 'Šį mėnesį parduotų prekių su kortelėmis nėra.'}),
-      h('p', {class: 'hint'}, `${c.method} Įrašas: D ${c.accounts.debit} / K ${[...new Set(c.lines.filter((l) => l.credit).map((l) => l.account))].join(', ') || c.accounts.credit}, ${c.date}. Suma įrašyta į formą žemiau – peržiūrėkite ir registruokite.`),
+      tip(`${c.method} Įrašas: D ${c.accounts.debit} / K ${[...new Set(c.lines.filter((l) => l.credit).map((l) => l.account))].join(', ') || c.accounts.credit}, ${c.date}. Suma įrašyta į formą žemiau – peržiūrėkite ir registruokite.`),
       Number(c.total) === 0 && !c.posted && can(state.user, 'approve') ? h('button', {class: 'btn', onclick: () => guard(async () => {
         const note = await promptDialog(`Patvirtinti ${c.period} be savikainos`, 'Paaiškinimas (pvz., parduotų prekių savikaina jau sąnaudose)', {minLength: 5});
         if (!note) return;
@@ -231,7 +231,7 @@ async function cogs(body, state) {
       })}, 'Patvirtinti, kad papildomos savikainos nėra') : null));
   });
   clear(body, h('h2', null, 'Parduotų prekių savikaina'),
-    h('p', {class: 'hint'}, 'Atsargos apskaitomos pirkimo metu (204), o savikaina registruojama atskirai. Ją galima apskaičiuoti automatiškai pagal prekių judėjimą arba įvesti ranka. Kol mėnesio savikaina neužregistruota, pelno ataskaita žymima kaip neišsami.'),
+    tip('Atsargos apskaitomos pirkimo metu (204), o savikaina registruojama atskirai. Ją galima apskaičiuoti automatiškai pagal prekių judėjimą arba įvesti ranka. Kol mėnesio savikaina neužregistruota, pelno ataskaita žymima kaip neišsami.'),
     table([{label: 'Mėnuo', key: 'period'}, {label: 'Įrašas', key: 'journal_entry_id'}, {label: 'Patvirtinta', render: (p) => dateTime(p.confirmed_at)}, {label: 'Pastaba', key: 'note'}], periods, {empty: 'Savikaina dar neregistruota.'}),
     can(state.user, 'approve') ? section('Registruoti savikainą', h('form', {onsubmit: async (e) => {
       e.preventDefault();

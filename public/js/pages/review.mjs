@@ -1,7 +1,7 @@
 // Review screen: original beside editable fields; selecting a field highlights its source (page box, DOCX
 // paragraph or table cell). Edits are saved as new versions; approval quotes the exact saved version hash.
 import {h, clear, get, post, put, pageHeader, section, badge, STATUS, DOC_TYPE, LINE_TYPE, VAT_T, eur, money, date, dateTime, toast, showError, guard,
-  select, input, field, table, modal, confirmDialog, promptDialog, fileUrl, openFile, can} from '../core.mjs';
+  select, input, field, table, modal, confirmDialog, promptDialog, fileUrl, openFile, can, tip, tipHere, star} from '../core.mjs';
 
 const PROV = {uncertain: ['Neaišku', 'warn'], conflict: ['Prieštaravimas', 'error'], missing: ['Nerasta', 'muted'], defaulted: ['Numatyta reikšmė', 'info'], ok: ['Atpažinta', 'ok']};
 
@@ -90,6 +90,7 @@ export async function render(main, [docId], state) {
   }
 
   // ------------------------------------------------------------ form helpers
+  const moreOpen = new Set();
   const markDirty = () => { dirty = true; drawBar(); };
   const get_ = (path) => path.split('.').reduce((o, k) => (o === undefined || o === null ? undefined : o[k]), model);
   const set_ = (path, v) => { const ks = path.split('.'); let o = model; for (const k of ks.slice(0, -1)) o = o[k]; o[ks.at(-1)] = v; };
@@ -99,9 +100,7 @@ export async function render(main, [docId], state) {
     const status = pr.corrected ? null : pr.status;
     const items = [];
     if (pr.corrected) items.push(h('span', {class: 'badge badge-info', title: `Atpažinta: ${pr.extractedValue ?? '—'}; pataisė ${pr.corrected.byName || ''} ${dateTime(pr.corrected.at)}`}, 'Pataisyta'));
-    else if (status && status !== 'ok') items.push(badge(PROV, status));
-    if (pr.providerScore) items.push(h('span', {class: 'hint', title: pr.providerScore.meaning}, ` ${pr.providerScore.provider}: ${pr.providerScore.score}/100`));
-    if (pr.derived) items.push(h('span', {class: 'hint'}, ` ${pr.derived}`));
+    else if (['uncertain', 'conflict'].includes(status)) items.push(badge(PROV, status));
     return items.length ? h('span', {class: 'prov'}, items) : null;
   }
   function needsConfirm(path) { const pr = model.provenance?.[path]; return pr && !pr.corrected && ['uncertain', 'conflict'].includes(pr.status); }
@@ -112,11 +111,17 @@ export async function render(main, [docId], state) {
     el.addEventListener(options ? 'change' : 'input', () => { set_(path, el.value); markDirty(); });
     const pr = model.provenance?.[path];
     const conf = needsConfirm(path) ? h('label', {class: 'check small'}, h('input', {type: 'checkbox', disabled: !editable, checked: !!model.confirmations?.[path], onchange: (e) => { model.confirmations = {...model.confirmations, [path]: e.target.checked}; markDirty(); }}), ' Patvirtinu reikšmę') : null;
-    const wrap = field(label, el, pr?.reason && !pr.corrected ? pr.reason : null);
+    // What explains the value (why it is uncertain, how it was derived, the reader's score) is behind the ⓘ.
+    const notes = pr && !pr.corrected ? [pr.reason, pr.derived, pr.providerScore && `${pr.providerScore.provider}: ${pr.providerScore.score}/100 – ${pr.providerScore.meaning || ''}`].filter(Boolean) : [];
+    const wrap = field(label, el, notes.length ? notes.join(' ') : null);
     wrap.dataset.path = path;
-    wrap.querySelector('label').append(' ', provBadge(path) || '');
+    const head = wrap.querySelector('.field-head');
+    // ★ – read from the document: the pop-up quotes the place, a click shows it in the original.
+    const fromDoc = pr?.source && !pr.corrected && String(val) !== '';
+    if (fromDoc) { head.querySelector('label').after(star([pr.source.text ? `Dokumente: „${String(pr.source.text).slice(0, 160)}“. ` : 'Reikšmė paimta iš dokumento. ', 'Spustelėkite – parodys vietą originale.'], () => highlight(path))); wrap.classList.add('from-doc'); }
+    el.addEventListener(options ? 'change' : 'input', () => { wrap.classList.remove('from-doc'); head.querySelector('.star')?.remove(); });
+    const b = provBadge(path); if (b) head.append(b);
     if (conf) wrap.append(conf);
-    if (pr?.source) wrap.append(h('button', {type: 'button', class: 'link small', onclick: () => highlight(path)}, 'Rodyti šaltinyje'));
     return wrap;
   }
 
@@ -172,14 +177,13 @@ export async function render(main, [docId], state) {
       const prodSel = select([['', '—'], ['__new', '＋ nauja kortelė'], ...products.map((x) => [String(x.id), `${x.sku ? x.sku + ' ' : ''}${x.name}`])], l.productId ? String(l.productId) : l.newProduct ? '__new' : '', {disabled: !editable, class: 'w-prod', 'aria-label': `Prekės kortelė (${i + 1} eil.)`});
       prodSel.addEventListener('change', () => { setProduct(l, prodSel.value); markDirty(); drawForm(p.validation); });
       return [h('tr', null,
-        h('td', null, String(i + 1)), cell('description', {label: 'Aprašymas', cls: 'w-desc'}), h('td', {'data-path': `lines.${i}.productId`}, prodSel), cell('quantity', {label: 'Kiekis', cls: 'w-num', num: true}), cell('unit', {label: 'Mato vnt.', cls: 'w-unit'}),
+        h('td', {class: 'line-no'}, String(i + 1), ' ', lineTip(i, l, s)), cell('description', {label: 'Aprašymas', cls: 'w-desc'}), h('td', {'data-path': `lines.${i}.productId`}, prodSel), cell('quantity', {label: 'Kiekis', cls: 'w-num', num: true}), cell('unit', {label: 'Mato vnt.', cls: 'w-unit'}),
         cell('unitPrice', {label: 'Kaina', cls: 'w-num', num: true}), cell('discount', {label: 'Nuolaida', cls: 'w-num', num: true}), cell('sourceNet', {label: 'Suma dokumente', cls: 'w-num', num: true}),
         cell('vatRate', {label: 'PVM %', cls: 'w-unit', num: true}), cell('taxCode', {label: 'PVM kodas', options: taxOptions}),
         cell('accountCode', {label: 'Sąskaita', options: accOptions}), cell('lineType', {label: 'Tipas', options: [['', '—'], ...Object.entries(LINE_TYPE)]}),
         cell('vatTreatment', {label: 'PVM atskaita', options: [['', '—'], ...Object.entries(VAT_T)]}),
         h('td', null, editable ? h('button', {class: 'btn-icon', 'aria-label': `Pašalinti ${i + 1} eilutę`, onclick: () => { model.lines.splice(i, 1); markDirty(); drawForm(p.validation); }}, '×') : null)),
-      h('tr', {class: 'line-note'}, h('td'), h('td', {colspan: 13}, h('small', null, `Pasiūlymo šaltinis: ${{rule: 'patvirtinta taisyklė', product: 'prekės kortelė', keyword: 'raktažodžiai', history: 'ankstesnės kontrahento sąskaitos', llm: 'kalbos modelis', manual: 'naudotojas', default: 'numatyta', store: 'parduotuvė', original: 'originali sąskaita', none: 'nėra'}[s.source] || '—'}. ${s.explanation || ''} ${s.vatExplanation ? `PVM: ${s.vatExplanation}` : ''}`),
-        can(state.user, 'rules') && model.register && l.accountCode ? h('button', {class: 'link small', onclick: () => ruleDialog(i)}, ' Sukurti taisyklę iš šios eilutės') : null))];
+];
     });
     return h('div', null, h('div', {class: 'table-wrap'}, h('table', {class: 'grid lines'},
       h('thead', null, h('tr', null, ['#', 'Aprašymas', 'Prekės kortelė', 'Kiekis', 'Vnt.', 'Kaina be PVM', 'Nuolaida', 'Suma dok.', 'PVM %', 'PVM kodas', 'Sąskaita', 'Tipas', 'PVM atskaita', ''].map((t) => h('th', {scope: 'col'}, t)))),
@@ -189,6 +193,13 @@ export async function render(main, [docId], state) {
       markDirty(); drawForm(p.validation); toast('Eilutės pažymėtos kaip prekės į atsargas su prekių kortelėmis – peržiūrėkite ir išsaugokite.', 'info');
     }}, 'Visos prekės – į atsargas su kortelėmis') : null, ' ',
     editable ? h('button', {class: 'btn btn-small', onclick: () => { model.lines.push({description: '', quantity: '1', unit: 'vnt.', unitPrice: '', discount: '0', sourceNet: '', vatRate: '21', taxCode: '', accountCode: '', lineType: '', vatTreatment: '', userClassified: false}); markDirty(); drawForm(p.validation); }}, '+ Pridėti eilutę') : null);
+  }
+
+  /** Where the line's account came from, and the way to make a rule of it – behind the ⓘ beside the line number. */
+  function lineTip(i, l, s) {
+    const src = {rule: 'patvirtinta taisyklė', product: 'prekės kortelė', keyword: 'raktažodžiai', history: 'ankstesnės kontrahento sąskaitos', llm: 'kalbos modelis', manual: 'naudotojas', default: 'numatyta', store: 'parduotuvė', original: 'originali sąskaita', none: 'nėra'}[s.source] || '—';
+    return tipHere(`Sąskaitos pasiūlymo šaltinis: ${src}. ${s.explanation || ''} ${s.vatExplanation ? `PVM: ${s.vatExplanation}` : ''}`,
+      can(state.user, 'rules') && model.register && l.accountCode ? [h('br'), h('button', {class: 'link small', onclick: () => ruleDialog(i)}, 'Sukurti taisyklę iš šios eilutės')] : null);
   }
 
   /** Link a line to a product card ('' – none, '__new' – a card made on approval) and book it as that card says. */
@@ -236,29 +247,39 @@ export async function render(main, [docId], state) {
   }
 
   // ------------------------------------------------------------ form
+  /** Rarely needed fields, folded away; open when one of them has a problem or needs a confirmation. */
+  function more(v, paths, content) {
+    const filled = paths.filter((x) => String(get_(x) ?? '') !== '').length;
+    const open = paths.some((x) => needsConfirm(x) || (v?.issues || []).some((i) => i.level !== 'info' && i.field === x)) || moreOpen.has(paths[0]);
+    const d = h('details', {class: 'more', open}, h('summary', null, `Daugiau laukų${filled ? ` (užpildyta: ${filled})` : ''}`), content);
+    d.addEventListener('toggle', () => { if (d.open) moreOpen.add(paths[0]); else moreOpen.delete(paths[0]); });
+    return d;
+  }
   function drawForm(v) {
     const docTypes = Object.entries(DOC_TYPE).filter(([k]) => k !== 'correction');
     clear(form,
-      p.kind === 'correction' ? h('div', {class: 'banner banner-warn'}, 'Koregavimo pasiūlymas: dokumentas jau užregistruotas. Patvirtinus bus užregistruotas tik skirtumas, originalūs įrašai lieka nepakeisti (jei keičiamas tik apmokėjimo terminas, pastabos ar eilučių aprašymai – naujas įrašas nekuriamas, tik išrašomas pataisytas PDF).') : null,
+      p.kind === 'correction' ? h('div', {class: 'banner banner-warn'}, 'Koregavimas: dokumentas jau užregistruotas – bus užregistruotas tik skirtumas. ', tipHere('Originalūs įrašai lieka nepakeisti. Jei keičiamas tik apmokėjimo terminas, pastabos ar eilučių aprašymai, naujas įrašas nekuriamas – tik išrašomas pataisytas PDF.')) : null,
       p.status !== 'open' ? h('div', {class: 'banner'}, `Ši versija: ${{approved: 'patvirtinta', rejected: 'atmesta', superseded: 'pakeista naujesne'}[p.status]}.`, doc.invoices[0] ? h('a', {href: `#/${doc.invoices[0].register === 'sales' ? 'pardavimai' : 'pirkimai'}/s/${doc.invoices[0].id}`}, ' Atidaryti užregistruotą sąskaitą') : null) : null,
       issuesBox(v),
       section('Dokumentas', h('div', {class: 'form-grid'},
         fieldOf('Tipas', 'docType', {options: docTypes}), fieldOf('Registras', 'register', {options: [['', '— pasirinkite —'], ['purchase', 'Pirkimai'], ['sales', 'Pardavimai']]}),
         model.issueHere ? h('p', {class: 'hint'}, `Numeris bus suteiktas patvirtinant (serija ${model.seriesCode}).`) : p.kind === 'correction' && model.register === 'sales' ? h('p', {class: 'hint'}, `Taisoma sąskaita ${model.series} ${model.number} – numeris lieka tas pats.`) : [fieldOf('Serija', 'series'), fieldOf('Numeris', 'number')],
-        fieldOf('Išrašymo data', 'issueDate', {type: 'date'}), fieldOf('Apmokėti iki', 'dueDate', {type: 'date'}), fieldOf('PVM apskaičiavimo data (jei kita)', 'vatPointDate', {type: 'date'}),
-        fieldOf('Valiuta', 'currency'), model.currency && model.currency !== 'EUR' ? fieldOf(`Kursas: ${model.currency} už 1 EUR`, 'fxRate') : null, fieldOf('Mokėjimo paskirtis', 'paymentReference'), fieldOf('Užsakymo nr.', 'orderReference'), model.register === 'sales' && (model.issueHere || p.kind === 'correction') ? fieldOf('Pastabos (spausdinamos sąskaitoje)', 'notes') : null, fieldOf('Koreguojamas dokumentas', 'relatedDocument')),
-      model.registerReason ? h('p', {class: 'hint'}, model.registerReason) : null),
-      section(model.register === 'sales' ? 'Pirkėjas' : 'Tiekėjas', h('div', {class: 'form-grid'},
-        fieldOf('Pavadinimas', 'counterparty.name'), fieldOf('Įmonės kodas', 'counterparty.companyCode'), fieldOf('PVM mokėtojo kodas', 'counterparty.vatCode'),
-        fieldOf('Adresas', 'counterparty.address'), fieldOf('Šalis', 'counterparty.country'), fieldOf('IBAN', 'counterparty.iban')),
-      h('p', {class: 'hint'}, model.counterparty?.id ? `Susieta su esamu kontrahentu #${model.counterparty.id}.` : 'Naujas kontrahentas bus sukurtas patvirtinus.')),
+        fieldOf('Išrašymo data', 'issueDate', {type: 'date'}), fieldOf('Apmokėti iki', 'dueDate', {type: 'date'}),
+        fieldOf('Valiuta', 'currency'), model.currency && model.currency !== 'EUR' ? fieldOf(`Kursas: ${model.currency} už 1 EUR`, 'fxRate') : null),
+      more(v, ['vatPointDate', 'paymentReference', 'orderReference', 'notes', 'relatedDocument'], h('div', {class: 'form-grid'},
+        fieldOf('PVM apskaičiavimo data (jei kita)', 'vatPointDate', {type: 'date'}), fieldOf('Mokėjimo paskirtis', 'paymentReference'), fieldOf('Užsakymo nr.', 'orderReference'),
+        model.register === 'sales' && (model.issueHere || p.kind === 'correction') ? fieldOf('Pastabos (spausdinamos sąskaitoje)', 'notes') : null, fieldOf('Koreguojamas dokumentas', 'relatedDocument'))),
+      model.registerReason ? tip(model.registerReason) : null),
+      section([model.register === 'sales' ? 'Pirkėjas' : 'Tiekėjas', ' ', h('span', {class: `badge badge-${model.counterparty?.id ? 'done' : 'info'}`, title: model.counterparty?.id ? `Susieta su esamu kontrahentu #${model.counterparty.id}.` : 'Naujas kontrahentas bus sukurtas patvirtinus.'}, model.counterparty?.id ? 'esamas' : 'naujas')],
+        h('div', {class: 'form-grid'}, fieldOf('Pavadinimas', 'counterparty.name'), fieldOf('Įmonės kodas', 'counterparty.companyCode'), fieldOf('PVM mokėtojo kodas', 'counterparty.vatCode')),
+        more(v, ['counterparty.address', 'counterparty.country', 'counterparty.iban'], h('div', {class: 'form-grid'}, fieldOf('Adresas', 'counterparty.address'), fieldOf('Šalis', 'counterparty.country'), fieldOf('IBAN', 'counterparty.iban')))),
       section('Eilutės', linesBox()),
       section('Dokumento sumos (kaip atspausdinta)', h('div', {class: 'form-grid'}, fieldOf('Suma be PVM', 'sourceTotals.net'), fieldOf('PVM', 'sourceTotals.vat'), fieldOf('Iš viso', 'sourceTotals.gross'),
         (model.sourceTotals.vatByRate || []).map((r, i) => fieldOf(`PVM ${r.rate} %`, `sourceTotals.vatByRate.${i}.amount`))),
-      h('p', {class: 'hint'}, 'Serveris perskaičiuoja sumas ir PVM pagal eilutes; neatitikimai su dokumento sumomis paaiškinami aukščiau.')),
+      tip('Serveris perskaičiuoja sumas ir PVM pagal eilutes; neatitikimai su dokumento sumomis paaiškinami aukščiau.')),
       section('Apskaičiuota serveryje', computedBox(v)),
-      model.extractionNotes?.length ? section('Atpažinimo pastabos', h('ul', null, model.extractionNotes.map((n) => h('li', null, n)))) : null,
-      section('Versijos', table([{label: 'Versija', key: 'version'}, {label: 'Būsena', key: 'status'}, {label: 'Sukurta', render: (x) => dateTime(x.created_at)}, {label: 'Kas', render: (x) => x.created_by_name || 'Sistema'}], p.versions || [])));
+      model.extractionNotes?.length ? h('details', {class: 'card more'}, h('summary', null, `Atpažinimo pastabos (${model.extractionNotes.length})`), h('ul', null, model.extractionNotes.map((n) => h('li', null, n)))) : null,
+      h('details', {class: 'card more'}, h('summary', null, `Versijos (${(p.versions || []).length})`), table([{label: 'Versija', key: 'version'}, {label: 'Būsena', key: 'status'}, {label: 'Sukurta', render: (x) => dateTime(x.created_at)}, {label: 'Kas', render: (x) => x.created_by_name || 'Sistema'}], p.versions || [])));
   }
 
   function drawBar() {

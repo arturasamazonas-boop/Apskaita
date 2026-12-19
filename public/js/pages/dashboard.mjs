@@ -1,4 +1,4 @@
-import {h, clear, get, pageHeader, input, field, eur, monthStart, today} from '../core.mjs';
+import {h, clear, get, pageHeader, input, field, eur, monthStart, today, tip} from '../core.mjs';
 
 export async function render(main) {
   const from = input({type: 'date', value: monthStart()}), to = input({type: 'date', value: today()});
@@ -12,6 +12,6 @@ export async function render(main) {
   };
   from.onchange = load; to.onchange = load;
   clear(main, pageHeader('Apžvalga'), h('div', {class: 'filters'}, field('Laikotarpis nuo', from), field('iki', to),
-    h('p', {class: 'hint'}, 'Pardavimai ir mokėjimai – už laikotarpį, kita – šiandien.')), grid);
+    tip('Pardavimai ir mokėjimai – už laikotarpį, kita – šiandien.')), grid);
   await load();
 }

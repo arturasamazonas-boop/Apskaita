@@ -1,5 +1,5 @@
 // Finansinės ataskaitos pagal VAS formas: balansas (2 VAS 1–3 priedai), pelno (nuostolių) ataskaita (3 VAS 1–2 priedai), PDF.
-import {h, clear, get, put, pageHeader, section, guard, select, input, field, can, today, toast, apiUrl} from '../core.mjs';
+import {h, clear, get, put, pageHeader, section, guard, select, input, field, can, today, toast, apiUrl, tip} from '../core.mjs';
 
 const nf0 = new Intl.NumberFormat('lt-LT', {maximumFractionDigits: 0}), nf2 = new Intl.NumberFormat('lt-LT', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const fmt = (v, cents) => { if (v === null || v === undefined) return ''; const n = Number(v); if (!n) return '–'; const s = (cents ? nf2 : nf0).format(Math.abs(n)); return n < 0 ? `(${s})` : s; };
@@ -63,7 +63,7 @@ export async function render(main, rest, state) {
           await put(`/api/statements/${key}/prior`, {periodEnd: st.previousPeriod.to, values: Object.fromEntries([...priorInputs].map(([id, i]) => [id, i.value]))});
           editPrior = false; await load();
         }, 'Praėjusio laikotarpio duomenys išsaugoti.')}, 'Išsaugoti praėjusio laikotarpio sumas'), h('button', {class: 'btn', onclick: () => { editPrior = false; draw(); }}, 'Atšaukti'),
-          h('span', {class: 'hint'}, 'Tuščias langelis – suma skaičiuojama iš didžiosios knygos. Sumos stulpeliai sumuojami automatiškai.')]
+          tip('Tuščias langelis – suma skaičiuojama iš didžiosios knygos. Sumos stulpeliai sumuojami automatiškai.')]
         : h('button', {class: 'btn', onclick: () => { editPrior = true; draw(); }}, 'Įvesti praėjusio laikotarpio sumas ranka')) : null);
   };
   const load = async () => {
@@ -78,7 +78,7 @@ export async function render(main, rest, state) {
   clear(main, pageHeader(form.name,
     h('button', {class: 'btn btn-primary', onclick: () => { location.href = pdfUrl(false); }}, '⇩ Atsisiųsti PDF'),
     h('a', {class: 'btn', href: '#', onclick: (e) => { e.preventDefault(); window.open(pdfUrl(true), '_blank', 'noopener'); }}, 'Peržiūrėti PDF')),
-    h('p', {class: 'hint'}, `${form.standard}, ${form.annex}. ${form.who} Sumos – iš užregistruotų didžiosios knygos įrašų pagal sąskaitų plano grupes.`),
+    tip(`${form.standard}, ${form.annex}. ${form.who} Sumos – iš užregistruotų didžiosios knygos įrašų pagal sąskaitų plano grupes.`),
     section(null,
       h('div', {class: 'form-grid'}, field('Forma', f.form), isBal || isEq ? null : field('Nuo', f.from), field(isBal ? 'Balanso data' : isEq ? 'Ataskaitinių metų pabaiga' : 'Iki', f.to),
         isBal ? field('Praėjusio laikotarpio data', f.prevTo, 'Tuščia – praėjusių metų gruodžio 31 d.') : null, field('Tikslumas', f.precision)),

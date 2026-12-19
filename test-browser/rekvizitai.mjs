@@ -27,14 +27,14 @@ try {
   assert.equal(await popup.inputValue('main input >> nth=0'), 'UAB „Energitech“');
   assert.ok(!popup.url().includes('d='), 'page text removed from the URL');
   await shot(popup, '2-review.png');
-  await popup.click('button:text("Sukurti pirkėją / tiekėją")'); await popup.waitForSelector('h1:text("Pirkėjai / Tiekėjai")');
+  await popup.click('button:text("Sukurti pirkėją / tiekėją")'); await popup.waitForSelector('h1:has-text("Pirkėjai / Tiekėjai")');
   await popup.getByText('306988664').waitFor();
   // 2. Paste flow in the company settings.
   await popup.goto(t.base + '/#/nustatymai/imone'); await popup.click('button:text("Užpildyti iš rekvizitai.lt")');
   await popup.fill('textarea[aria-label="Įmonės puslapio tekstas"]', PAGE.replace('306988664', '306988665'));
   await shot(popup, '3-paste.png');
   await popup.click('.modal button.btn-primary');
-  assert.equal(await popup.inputValue('#' + await popup.getAttribute('label:text("Įmonės kodas") >> xpath=..//input', 'id')), '306988665');
+  assert.equal(await popup.getByLabel('Įmonės kodas').first().inputValue(), '306988665');
   await shot(popup, '4-settings.png');
   console.log('rekvizitai UI: OK');
 } finally { await browser.close(); await t.close(); vies.close(); console.log('errors:', JSON.stringify(errors)); }

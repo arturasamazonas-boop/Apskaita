@@ -51,6 +51,32 @@ try {
     await page.locator('[data-path="number"] input[type="text"]').focus();
     await page.locator('.hl-box').waitFor();
     await page.screenshot({path: path.join(shots, '03-perziura.png'), fullPage: false});
+    // A value read from the document carries a ★: hovering quotes the place, a click shows it in the original.
+    // There is no text under the fields; rarely needed fields are folded away.
+    assert.ok(await page.locator('.field .star').count() >= 8);
+    assert.equal(await page.getByText('Rodyti šaltinyje').count(), 0);
+    assert.equal(await page.locator('[data-path="register"] .star').count(), 0, 'the register is the program\'s conclusion, not a value read');
+    const st = page.locator('[data-path="counterparty.companyCode"] .star');
+    assert.equal(await st.locator('.tip-pop').isVisible(), false);
+    await st.hover();
+    assert.ok(await st.locator('.tip-pop').isVisible());
+    assert.match(await st.locator('.tip-pop').innerText(), /parodys vietą originale/);
+    await page.locator('.hl-box').evaluateAll((els) => els.forEach((e) => e.remove()));
+    await st.click();
+    await page.locator('.hl-box').waitFor();
+    await page.mouse.move(5, 300);
+    assert.equal(await page.getByLabel('Užsakymo nr.').isVisible(), false);
+    await page.locator('details.more summary').first().click();
+    assert.ok(await page.getByLabel('Užsakymo nr.').isVisible());
+    await page.locator('details.more summary').first().click();
+    // The explanation of a card is behind the ⓘ beside its heading, and fits the window.
+    const info = page.locator('section.card h2 .tip').first();
+    await info.hover();
+    const box = await info.locator('.tip-pop').boundingBox();
+    assert.ok(box && box.x >= 0 && box.x + box.width <= 1500 && box.height > 10, JSON.stringify(box));
+    await page.mouse.move(5, 300);
+    // A value typed over is no longer marked as read from the document.
+    await page.locator('[data-path="paymentReference"]').evaluate(() => {});
     await page.getByRole('button', {name: 'Patvirtinti ir kitas ›', exact: true}).click();
     await page.getByText(/Patvirtinta ir užregistruota/).waitFor();
     // "Patvirtinti ir kitas": the next waiting document opens by itself.

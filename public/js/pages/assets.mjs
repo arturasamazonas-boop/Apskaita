@@ -1,5 +1,5 @@
 // Ilgalaikis turtas: register with net book values, asset cards, monthly depreciation runs, disposal.
-import {h, clear, get, post, put, del, pageHeader, section, table, money, date, guard, select, input, field, can, today, confirmDialog, promptDialog, badge, toast} from '../core.mjs';
+import {h, clear, get, post, put, del, pageHeader, section, table, money, date, guard, select, input, field, can, today, confirmDialog, promptDialog, badge, toast, tip} from '../core.mjs';
 
 const STATUS = {active: ['Naudojamas', 'done'], disposed: ['Nurašytas', 'muted']};
 const RUN = {posted: ['Kontuota', 'done'], cancelled: ['Atšaukta', 'muted']};
@@ -31,7 +31,7 @@ async function list(main, state) {
         {label: 'Tarnavimo laikas, mėn.', num: true, key: 'useful_life_months'}, {label: 'Savikaina', num: true, render: (i) => money(i.cost)}, {label: 'Sukauptas nusidėvėjimas', num: true, render: (i) => money(i.accumulated)},
         {label: 'Likutinė vertė', num: true, render: (i) => money(i.nbv)}, {label: 'Mėn. nusidėvėjimas', num: true, render: (i) => (Number(i.monthly) ? money(i.monthly) : '—')}, {label: 'Būsena', render: (i) => badge(STATUS, i.disposedAtDate ? 'disposed' : 'active')}],
       items, {onRow: (i) => { location.hash = `#/turtas/${i.id}`; }, empty: 'Ilgalaikio turto kortelių dar nėra.'}),
-      section('Sutikrinimas su didžiąja knyga', h('p', {class: 'hint'}, 'Turto sąrašo savikaina ir sukauptas nusidėvėjimas pagal sąskaitas lyginami su didžiosios knygos likučiais tai pačiai datai.'),
+      section('Sutikrinimas su didžiąja knyga', tip('Turto sąrašo savikaina ir sukauptas nusidėvėjimas pagal sąskaitas lyginami su didžiosios knygos likučiais tai pačiai datai.'),
         table([{label: 'Sąskaita', key: 'code'}, {label: 'Pagal korteles', num: true, render: (r) => money(r.register)}, {label: 'Didžiojoje knygoje', num: true, render: (r) => money(r.ledger)},
           {label: 'Skirtumas', num: true, render: (r) => (Number(r.diff) ? h('strong', {class: 'text-error'}, money(r.diff)) : '✓')}], d.reconciliation, {empty: 'Nėra 11 / 12 grupės likučių.'}),
         bad.length ? h('p', {class: 'issue issue-warning'}, 'Skirtumas reiškia, kad dalis turto apskaitoje neturi kortelės (ar atvirkščiai) arba nusidėvėjimas buvo įrašytas ranka. Kortelę galite sukurti iš pirkimo sąskaitos eilutės.') : null));
@@ -65,7 +65,7 @@ async function card(main, id, state) {
     if (a) { await put(`/api/fixed-assets/${a.id}`, body()); toast('Kortelė išsaugota.', 'ok'); card(main, a.id, state); }
     else { const r = await post('/api/fixed-assets', body()); toast('Kortelė sukurta.', 'ok'); location.hash = `#/turtas/${r.id}`; }
   });
-  const fromInvoice = candidates.length && edit ? section('Kurti iš pirkimo sąskaitos', h('p', {class: 'hint'}, 'Pirkimų eilutės, kontuotos į 11 / 12 grupės sąskaitas, kurioms dar nėra kortelės.'),
+  const fromInvoice = candidates.length && edit ? section('Kurti iš pirkimo sąskaitos', tip('Pirkimų eilutės, kontuotos į 11 / 12 grupės sąskaitas, kurioms dar nėra kortelės.'),
     table([{label: 'Data', render: (c) => date(c.issue_date)}, {label: 'Sąskaita', render: (c) => `${c.series || ''} ${c.number}`}, {label: 'Tiekėjas', key: 'supplier'}, {label: 'Eilutė', key: 'description'}, {label: 'Sąsk.', key: 'account_code'}, {label: 'Suma', num: true, render: (c) => money(c.net)}],
       candidates, {onRow: (c) => {
         invoiceLine = c.id; f.name.value = c.description; f.cost.value = c.net; f.acquisition_date.value = String(c.issue_date).slice(0, 10);
@@ -95,7 +95,7 @@ async function card(main, id, state) {
         field('Nusidėvėjimas skaičiuojamas nuo', f.depreciation_start, 'Tuščia – nuo kito mėnesio po naudojimo pradžios'), field('Sukaupto nusidėvėjimo sąskaita', f.depreciation_account), field('Sąnaudų sąskaita', f.expense_account),
         field('Perkeltas sukauptas nusidėvėjimas, €', f.opening_accumulated, 'Turtui, įsigytam prieš pradedant naudoti programą'), field('Sukauptas iki mėnesio (imtinai)', f.opening_period),
         field('Buvimo vieta', f.location), field('Atsakingas asmuo', f.responsible), field('Pastabos', f.notes)),
-      h('p', {class: 'hint'}, 'Tiesiogiai proporcingas (tiesinis) metodas: (savikaina − likvidacinė vertė) / tarnavimo laikas mėnesiais; paskutinį mėnesį – likutis. Mokesčiams taikomi normatyviniai laikai (Pelno mokesčio įstatymo 1 priedas), pvz. kompiuteriai – 3 m., baldai – 6 m., lengvieji automobiliai – 6 m.'),
+      tip('Tiesiogiai proporcingas (tiesinis) metodas: (savikaina − likvidacinė vertė) / tarnavimo laikas mėnesiais; paskutinį mėnesį – likutis. Mokesčiams taikomi normatyviniai laikai (Pelno mokesčio įstatymo 1 priedas), pvz. kompiuteriai – 3 m., baldai – 6 m., lengvieji automobiliai – 6 m.'),
       edit ? h('button', {class: 'btn btn-primary'}, a ? 'Išsaugoti' : 'Sukurti kortelę') : null)),
     a ? section('Nusidėvėjimo istorija ir grafikas', h('div', {class: 'two-col'},
       table([{label: 'Mėnuo', key: 'period'}, {label: 'Paskaičiuota', num: true, render: (x) => money(x.amount)}], a.history, {empty: 'Nusidėvėjimas dar neskaičiuotas.'}),
@@ -137,7 +137,7 @@ async function runs(main, state) {
   };
   period.addEventListener('change', () => guard(preview));
   clear(main, pageHeader('Nusidėvėjimo skaičiavimas'), tabs('nusidevejimas'),
-    section(null, h('div', {class: 'filters'}, field('Mėnuo', period)), h('p', {class: 'hint'}, 'Mėnesio nusidėvėjimas kontuojamas vienu įrašu mėnesio paskutinę dieną: D sąnaudų sąskaita / K sukaupto nusidėvėjimo sąskaita. Mėnesiai skaičiuojami iš eilės; atšaukti galima tik paskutinį.'), out),
+    section(null, h('div', {class: 'filters'}, field('Mėnuo', period)), tip('Mėnesio nusidėvėjimas kontuojamas vienu įrašu mėnesio paskutinę dieną: D sąnaudų sąskaita / K sukaupto nusidėvėjimo sąskaita. Mėnesiai skaičiuojami iš eilės; atšaukti galima tik paskutinį.'), out),
     section('Paskaičiuoti mėnesiai', hist));
   await Promise.all([preview(), loadHist()]);
 }

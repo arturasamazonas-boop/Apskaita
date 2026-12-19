@@ -1,6 +1,6 @@
 // Nustatymai: company, VAT codes, chart of accounts, posting mappings, series, rules, users, period lock, retention, audit, jobs.
 import {rekvizitaiButton, vatCheckButton} from '../lib/company-fill.mjs';
-import {h, clear, get, post, put, pageHeader, section, table, money, date, dateTime, guard, select, input, field, can, modal, LINE_TYPE, VAT_T, pager, ACCOUNTS} from '../core.mjs';
+import {h, clear, get, post, put, pageHeader, section, table, money, date, dateTime, guard, select, input, field, can, modal, LINE_TYPE, VAT_T, pager, ACCOUNTS, tip} from '../core.mjs';
 
 const TABS = [['imone', 'Įmonė'], ['pvm', 'PVM kodai'], ['kontavimas', 'Kontavimo susiejimai'], ['serijos', 'Dokumentų serijos'], ['taisykles', 'Klasifikavimo taisyklės'],
   ['laikotarpiai', 'Laikotarpių užrakinimas'], ['naudotojai', 'Naudotojai'], ['auditas', 'Audito žurnalas'], ['uzduotys', 'Foninės užduotys']];
@@ -26,12 +26,12 @@ async function company(body, state) {
     h('div', {class: 'form-grid'}, field('Pavadinimas', f.name), field('Teisinė forma', f.legal_form), field('Įmonės kodas', f.company_code), h('label', {class: 'check'}, f.vat_registered, ' PVM mokėtoja'), field('PVM kodas', f.vat_code, vatCheckButton(f.vat_code)), field('PVM mokėtoja nuo', f.vat_registered_from),
       field('Adresas', f.address), field('El. paštas', f.email), field('Telefonas', f.phone), field('Tinklalapis', f.website), field('Vadovas', f.manager), field('Banko sąskaita (IBAN)', f.iban, 'Rodoma sąskaitose faktūrose'), field('Bankas', f.bank_name), field('Sodros draudėjo kodas', f.sodra_code, 'Reikalingas SAM pranešimui'), field('Ilgalaikio turto riba (EUR)', f.asset_threshold), field('Dokumentų saugojimo politika', f.retention_note, 'Įrašykite savo įmonės taikomus terminus; programa teisės aktų nustatytų terminų nenustato.')),
     h('label', {class: 'check'}, f.auto_cogs, ' Pardavus prekę savikainą registruoti iš karto (D 6000 / K prekių atsargų sąskaita, pagal slankiąją vidutinę savikainą)'),
-    h('p', {class: 'hint'}, 'Apskaitos valiuta: EUR. Laiko juosta: Europe/Vilnius.'), ro ? null : h('button', {class: 'btn btn-primary'}, 'Išsaugoti')));
+    tip('Apskaitos valiuta: EUR. Laiko juosta: Europe/Vilnius.'), ro ? null : h('button', {class: 'btn btn-primary'}, 'Išsaugoti')));
 }
 
 async function taxes(body, state) {
   const rows = await get('/api/tax-codes');
-  clear(body, h('h2', null, 'PVM kodai'), h('p', {class: 'hint'}, 'Pagal VMI PVM klasifikatorių (VA-49, redakcija nuo 2026-01-01). 9 % tarifas (PVM2) galiojo iki 2025-12-31; nuo 2026-01-01 paslaugoms – 12 % (PVM58). Konkretaus tarifo taikymą turi patvirtinti buhalteris.'),
+  clear(body, h('h2', null, 'PVM kodai'), tip('Pagal VMI PVM klasifikatorių (VA-49, redakcija nuo 2026-01-01). 9 % tarifas (PVM2) galiojo iki 2025-12-31; nuo 2026-01-01 paslaugoms – 12 % (PVM58). Konkretaus tarifo taikymą turi patvirtinti buhalteris.'),
     table([{label: 'Kodas', key: 'code'}, {label: 'Tarifas', render: (t) => (t.rate === null ? 'be tarifo' : `${Number(t.rate)} %`)}, {label: 'Aprašymas', key: 'description'}, {label: 'Taikoma', render: (t) => ({sales: 'pardavimams', purchase: 'pirkimams', both: 'abiem'}[t.applies_to])},
       {label: 'Galioja', render: (t) => `${date(t.effective_from)} – ${t.effective_to ? date(t.effective_to) : '…'}`}, {label: 'Aktyvus', render: (t) => (t.active ? 'taip' : 'ne')}], rows),
     can(state.user, 'settings') ? section('Naujas kodas', (() => {
@@ -49,7 +49,7 @@ async function roles(body, state) {
     payroll_expense: 'DU sąnaudos (numatyta)', payroll_payable: 'Mokėtinas DU', payroll_gpm: 'Mokėtinas GPM', payroll_sodra: 'Mokėtinos Sodros įmokos', payroll_other: 'Kitos išmokos darbuotojams',
     interest_expense: 'Palūkanų sąnaudos', interest_accrued: 'Sukauptos palūkanų sąnaudos', interest_income: 'Palūkanų pajamos', interest_receivable: 'Sukauptos palūkanų pajamos'};
   const sel = Object.fromEntries(Object.keys(ROLE).map((r) => [r, select(rows.filter((a) => a.active).map((a) => [a.code, `${a.code} ${a.name}`]), rows.find((a) => a.system_role === r)?.code || '', {disabled: !can(state.user, 'settings')})]));
-  clear(body, h('h2', null, 'Kontavimo susiejimai'), h('p', {class: 'hint'}, 'Kurios sąskaitos naudojamos automatiniuose įrašuose. Pakeitimai taikomi tik naujiems įrašams.'),
+  clear(body, h('h2', null, 'Kontavimo susiejimai'), tip('Kurios sąskaitos naudojamos automatiniuose įrašuose. Pakeitimai taikomi tik naujiems įrašams.'),
     h('form', {onsubmit: async (e) => { e.preventDefault(); await guard(() => put('/api/posting-roles', Object.fromEntries(Object.entries(sel).map(([k, v]) => [k, v.value]))), 'Išsaugota.'); }}, h('div', {class: 'form-grid'}, Object.entries(ROLE).map(([k, t]) => field(t, sel[k]))),
       can(state.user, 'settings') ? h('button', {class: 'btn btn-primary'}, 'Išsaugoti') : null));
 }
@@ -57,7 +57,7 @@ async function roles(body, state) {
 async function series(body, state) {
   const rows = await get('/api/series');
   const f = {code: input(), doc_type: select([['invoice', 'Sąskaitos'], ['credit_note', 'Kreditinės']], 'invoice'), next_number: input({value: '1', inputmode: 'numeric'}), padding: input({value: '6', inputmode: 'numeric'}), description: input()};
-  clear(body, h('h2', null, 'Dokumentų serijos'), h('p', {class: 'hint'}, 'Numeris suteikiamas patvirtinant, užrakinant seriją duomenų bazėje – numeriai unikalūs ir be tarpų net kai tvirtina keli naudotojai vienu metu.'),
+  clear(body, h('h2', null, 'Dokumentų serijos'), tip('Numeris suteikiamas patvirtinant, užrakinant seriją duomenų bazėje – numeriai unikalūs ir be tarpų net kai tvirtina keli naudotojai vienu metu.'),
     table([{label: 'Serija', key: 'code'}, {label: 'Tipas', key: 'doc_type'}, {label: 'Kitas numeris', key: 'next_number'}, {label: 'Skaitmenų', key: 'padding'}, {label: 'Aprašymas', key: 'description'}], rows),
     can(state.user, 'settings') ? section('Nauja serija / keisti', h('form', {onsubmit: async (e) => { e.preventDefault(); if (await guard(() => post('/api/series', Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v.value]))), 'Išsaugota.')) series(body, state); }},
       h('div', {class: 'form-grid'}, field('Serija', f.code), field('Tipas', f.doc_type), field('Kitas numeris (tik didinti)', f.next_number), field('Skaitmenų', f.padding), field('Aprašymas', f.description)), h('button', {class: 'btn btn-primary'}, 'Išsaugoti'))) : null);
@@ -76,7 +76,7 @@ async function rules(body, state) {
       if (await guard(() => post('/api/rules', {...b, rule_key: r.rule_key}), 'Taisyklė patvirtinta jūsų vardu.')) { m.close(); rules(body, state); }
     }}, h('div', {class: 'form-grid'}, field('Pavadinimas', f.name), field('Registras', f.register), field('Kontrahento ID (tuščia – visiems)', f.counterparty_id), field('Aprašyme yra tekstas', f.match_text), field('Prioritetas', f.priority, 'Mažesnis – svarbesnis'),
       field('Galioja nuo', f.effective_from), field('Galioja iki', f.effective_to), field('Sąskaita', f.account_code), field('Eilutės tipas', f.line_type), field('PVM', f.vat_treatment), field('Pastaba', f.note)),
-    h('p', {class: 'hint'}, 'Taisyklė niekada nesukuriama automatiškai iš AI pasiūlymų. Kiekviena versija saugoma su tvirtinusio naudotojo vardu.'), h('div', {class: 'actions'}, h('button', {class: 'btn btn-primary'}, 'Patvirtinti'))), {wide: true});
+    tip('Taisyklė niekada nesukuriama automatiškai iš AI pasiūlymų. Kiekviena versija saugoma su tvirtinusio naudotojo vardu.'), h('div', {class: 'actions'}, h('button', {class: 'btn btn-primary'}, 'Patvirtinti'))), {wide: true});
   };
   clear(body, h('h2', null, 'Klasifikavimo taisyklės'), can(state.user, 'rules') ? h('button', {class: 'btn btn-primary', onclick: () => form()}, '+ Nauja taisyklė') : null,
     table([{label: 'Taisyklė', render: (r) => `${r.rule_key} v${r.version}`}, {label: 'Pavadinimas', key: 'name'}, {label: 'Būsena', render: (r) => (r.status === 'active' ? 'aktyvi' : 'pakeista / išjungta')}, {label: 'Kontrahentas', render: (r) => r.counterparty_name || 'visi'},
@@ -89,7 +89,7 @@ async function lock(body, state) {
   const c = await get('/api/settings/company');
   const d = input({type: 'date', value: c.locked_through || ''}), note = input();
   clear(body, h('h2', null, 'Laikotarpių užrakinimas'), h('p', null, `Užrakinta iki: ${c.locked_through ? date(c.locked_through) : 'neužrakinta'}.`),
-    h('p', {class: 'hint'}, 'Užrakintame laikotarpyje negalima registruoti jokių įrašų – nei per vartotojo sąsają, nei per API ar fonines užduotis (tikrinama ir duomenų bazėje). Atrakinti gali tik administratorius.'),
+    tip('Užrakintame laikotarpyje negalima registruoti jokių įrašų – nei per vartotojo sąsają, nei per API ar fonines užduotis (tikrinama ir duomenų bazėje). Atrakinti gali tik administratorius.'),
     can(state.user, 'lock') ? h('form', {onsubmit: async (e) => { e.preventDefault(); if (await guard(() => post('/api/settings/lock-period', {lockedThrough: d.value || null, note: note.value}), 'Išsaugota.')) lock(body, state); }}, h('div', {class: 'form-grid'}, field('Užrakinti iki (imtinai)', d), field('Pastaba', note)), h('button', {class: 'btn btn-primary'}, 'Išsaugoti')) : null);
 }
 
@@ -120,7 +120,7 @@ async function auditLog(body, state) {
     clear(box, table([{label: 'Laikas', render: (a) => dateTime(a.at)}, {label: 'Naudotojas', render: (a) => (a.actor === 'ai_connector' ? `AI jungtis (${a.user_name || a.user_email || '—'})` : a.user_name || a.actor)}, {label: 'Veiksmas', key: 'action'}, {label: 'Objektas', render: (a) => `${a.entity_type} ${a.entity_id || ''}`}, {label: 'Detalės', render: (a) => h('code', {class: 'clip'}, JSON.stringify(a.details))}], d.items), pager(st, load));
   };
   const t = select([['', 'Visi'], ['document', 'Dokumentai'], ['proposal', 'Pasiūlymai'], ['bank_transaction', 'Banko operacijos'], ['bank_statement', 'Išrašai'], ['rule', 'Taisyklės'], ['user', 'Naudotojai'], ['company', 'Įmonė'], ['store', 'Parduotuvės'], ['journal_entry', 'Įrašai']], '', {onchange: () => { st.entityType = t.value; st.offset = 0; load(); }});
-  clear(body, h('h2', null, 'Audito žurnalas'), h('p', {class: 'hint'}, 'Žurnalas tik papildomas – įrašų keisti ar trinti negalima.'), field('Objektų tipas', t), box);
+  clear(body, h('h2', null, 'Audito žurnalas'), tip('Žurnalas tik papildomas – įrašų keisti ar trinti negalima.'), field('Objektų tipas', t), box);
   await load();
 }
 

@@ -1,5 +1,5 @@
 // Sąskaitų planas: the chart as a tree (class → group → account), search, sub-accounts, activation.
-import {h, clear, get, post, put, pageHeader, section, guard, select, input, field, can, debounce} from '../core.mjs';
+import {h, clear, get, post, put, pageHeader, section, guard, select, input, field, can, debounce, tip} from '../core.mjs';
 
 const TYPE = {asset: 'Turtas', liability: 'Įsipareigojimai', equity: 'Nuosavybė', revenue: 'Pajamos', expense: 'Sąnaudos'};
 
@@ -53,7 +53,7 @@ export async function render(main, rest, state) {
   clear(main, pageHeader('Sąskaitų planas',
     h('button', {class: 'btn', onclick: () => { collapsed.clear(); draw(); }}, 'Išskleisti viską'),
     h('button', {class: 'btn', onclick: () => { rows.filter((a) => !a.postable).forEach((a) => collapsed.add(a.code)); draw(); }}, 'Suskleisti')),
-    h('p', {class: 'hint'}, 'Planas pagal jūsų buhalterijos failą (UAB). Kontuoti galima tik į žemiausio lygio sąskaitas; grupės sumuoja jų likučius. Subsąskaitą galima kurti, kol grupei dar nėra įrašų. Automatinių įrašų sąskaitos – „Servisas → Kontavimo susiejimai“.'),
+    tip('Planas pagal jūsų buhalterijos failą (UAB). Kontuoti galima tik į žemiausio lygio sąskaitas; grupės sumuoja jų likučius. Subsąskaitą galima kurti, kol grupei dar nėra įrašų. Automatinių įrašų sąskaitos – „Servisas → Kontavimo susiejimai“.'),
     h('div', {class: 'filters'}, field('Paieška', q), h('label', {class: 'check'}, inactive, ' rodyti neaktyvias')), formBox, box);
   draw();
 }

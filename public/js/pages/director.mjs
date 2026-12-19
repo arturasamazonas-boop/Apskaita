@@ -1,5 +1,5 @@
 // Vadovo suvestinė: key figures, management P&L by month, 8-week cash forecast, top customers and debtors.
-import {h, clear, get, api, guard, pageHeader, section, table, eur, money, date, input, field} from '../core.mjs';
+import {h, clear, get, api, guard, pageHeader, section, table, eur, money, date, input, field, tip, tipHere} from '../core.mjs';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const s = (tag, attrs, ...kids) => { const el = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v); el.append(...kids.filter(Boolean)); return el; };
@@ -36,7 +36,7 @@ export async function render(main) {
       table([{label: 'Rodiklis', render: (r) => (r.strong ? h('strong', null, r.label) : r.label)},
         ...[...months, ['total', 'Iš viso']].map(([k, label]) => ({label, num: true, render: (r) => (r[k] === null || r[k] === undefined ? '—' : r.key === 'margin' ? `${String(r[k]).replace('.', ',')} %` : h('span', {class: Number(r[k]) < 0 ? 'neg' : null}, money(r[k])))}))],
       pl.rows, {rowClass: (r) => (r.strong ? 'row-strong' : null)}),
-      h('p', {class: 'hint'}, pl.definition),
+      tip(pl.definition),
       h('div', {class: 'actions'}, exportBtn('xlsx'), exportBtn('csv')));
   };
   const exportBtn = (fmt) => h('button', {class: 'btn btn-small', onclick: () => guard(async () => {
@@ -49,10 +49,9 @@ export async function render(main) {
   const f = d.forecast;
   clear(main, pageHeader('Vadovo suvestinė', h('span', {class: 'hint'}, `Būklė ${date(d.today)}`)),
     h('div', {class: 'cards'}, d.kpis.map((k) => h('a', {class: 'stat', href: k.link},
-      h('span', {class: 'stat-title'}, k.title),
+      h('span', {class: 'stat-title'}, k.title, ' ', k.definition ? tipHere(k.definition) : null),
       h('strong', {class: 'stat-value'}, k.unit === 'EUR' ? eur(k.value) : k.value),
-      k.change !== undefined && k.change !== null ? h('span', {class: k.change < 0 ? 'neg' : 'pos'}, `${k.change > 0 ? '+' : ''}${String(k.change).replace('.', ',')} % nei pernai`) : null,
-      h('span', {class: 'stat-def'}, k.definition)))),
+      k.change !== undefined && k.change !== null ? h('span', {class: k.change < 0 ? 'neg' : 'pos'}, `${k.change > 0 ? '+' : ''}${String(k.change).replace('.', ',')} % nei pernai`) : null))),
     section('Pelnas (nuostoliai) pagal mėnesius', h('div', {class: 'filters'}, field('Metai', year)), plBox),
     section('Pinigų srautų prognozė (8 savaitės)',
       table([{label: 'Savaitė', render: (w) => `${date(w.from)} – ${date(w.to)}`},

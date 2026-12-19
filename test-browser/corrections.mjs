@@ -99,7 +99,7 @@ try {
     // An entry made from a document: can be re-booked after a warning, has no delete button.
     await go('#/ataskaitos/knyga/6000?from=2026-09-01&to=2026-09-30');
     await page.getByRole('button', {name: `#${sale.journalEntryId}`}).click();
-    await page.getByRole('dialog').getByText('trinamas ištrinant patį dokumentą').waitFor();
+    await page.getByRole('dialog').getByText('trinamas ištrinant patį dokumentą').waitFor({state: 'attached'});
     await page.getByRole('dialog').getByRole('button', {name: 'Taisyti'}).click();
     await page.getByRole('dialog').getByText('Šis įrašas sukurtas iš dokumento').waitFor();
     await page.getByRole('dialog').getByRole('button', {name: 'Uždaryti'}).click();
