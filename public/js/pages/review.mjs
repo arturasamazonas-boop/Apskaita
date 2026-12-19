@@ -91,6 +91,7 @@ export async function render(main, [docId], state) {
 
   // ------------------------------------------------------------ form helpers
   const moreOpen = new Set();
+  let allColumns = false;
   const markDirty = () => { dirty = true; drawBar(); };
   const get_ = (path) => path.split('.').reduce((o, k) => (o === undefined || o === null ? undefined : o[k]), model);
   const set_ = (path, v) => { const ks = path.split('.'); let o = model; for (const k of ks.slice(0, -1)) o = o[k]; o[ks.at(-1)] = v; };
@@ -162,7 +163,12 @@ export async function render(main, [docId], state) {
   }
 
   // ------------------------------------------------------------ lines
+  // Columns that are rarely touched: shown on demand, or by themselves when one of them has a problem.
+  const EXTRA = ['discount', 'sourceNet', 'taxCode', 'lineType'];
   function linesBox() {
+    const troubled = (p.validation?.issues || []).some((i) => i.level !== 'info' && EXTRA.some((k) => String(i.field || '').endsWith(`.${k}`)))
+      || model.lines.some((l, i) => EXTRA.some((k) => needsConfirm(`lines.${i}.${k}`))) || model.lines.some((l) => Number(String(l.discount || '0').replace(',', '.')) > 0);
+    const all = allColumns || troubled;
     const rows = model.lines.map((l, i) => {
       const cell = (k, opts = {}) => {
         const path = `lines.${i}.${k}`;
@@ -170,7 +176,7 @@ export async function render(main, [docId], state) {
         el.addEventListener('focus', () => highlight(path));
         el.addEventListener(opts.options ? 'change' : 'input', () => { l[k] = el.value; if (['accountCode', 'lineType', 'vatTreatment'].includes(k)) l.userClassified = true; if (k === 'vatRate') l.taxCode = ''; markDirty(); });
         const pr = model.provenance?.[path];
-        return h('td', {'data-path': path, class: pr && !pr.corrected && ['uncertain', 'conflict'].includes(pr.status) ? 'cell-warn' : null}, el);
+        return h('td', {'data-path': path, class: [pr && !pr.corrected && ['uncertain', 'conflict'].includes(pr.status) ? 'cell-warn' : null, EXTRA.includes(k) && 'col-extra']}, el);
       };
       const s = l.suggestion || {};
       // Product card of the line: an existing card, or a new one made from the line when the document is approved.
@@ -185,13 +191,14 @@ export async function render(main, [docId], state) {
         h('td', null, editable ? h('button', {class: 'btn-icon', 'aria-label': `Pašalinti ${i + 1} eilutę`, onclick: () => { model.lines.splice(i, 1); markDirty(); drawForm(p.validation); }}, '×') : null)),
 ];
     });
-    return h('div', null, h('div', {class: 'table-wrap'}, h('table', {class: 'grid lines'},
-      h('thead', null, h('tr', null, ['#', 'Aprašymas', 'Prekės kortelė', 'Kiekis', 'Vnt.', 'Kaina be PVM', 'Nuolaida', 'Suma dok.', 'PVM %', 'PVM kodas', 'Sąskaita', 'Tipas', 'PVM atskaita', ''].map((t) => h('th', {scope: 'col'}, t)))),
+    return h('div', null, h('div', {class: 'table-wrap'}, h('table', {class: ['grid lines', !all && 'compact']},
+      h('thead', null, h('tr', null, ['#', 'Aprašymas', 'Prekės kortelė', 'Kiekis', 'Vnt.', 'Kaina be PVM', 'Nuolaida', 'Suma dok.', 'PVM %', 'PVM kodas', 'Sąskaita', 'Tipas', 'PVM atskaita', ''].map((t) => h('th', {scope: 'col', class: ['Nuolaida', 'Suma dok.', 'PVM kodas', 'Tipas'].includes(t) && 'col-extra'}, t)))),
       h('tbody', null, rows.flat()))),
     editable && model.register === 'purchase' && model.lines.some((l) => !l.productId && !l.newProduct && !['service', 'asset', 'prepaid'].includes(l.lineType)) ? h('button', {class: 'btn btn-small', title: 'Visoms eilutėms, kurios nėra paslaugos ar turtas: tipas „Atsargos“, atsargų sąskaita ir nauja prekės kortelė (arba esama kortelė tokiu pačiu pavadinimu). Taip prekės patenka į likučius, o pardavus registruojama jų savikaina.', onclick: () => {
       for (const l of model.lines) if (!l.productId && !l.newProduct && !['service', 'asset', 'prepaid'].includes(l.lineType)) setProduct(l, '__new');
       markDirty(); drawForm(p.validation); toast('Eilutės pažymėtos kaip prekės į atsargas su prekių kortelėmis – peržiūrėkite ir išsaugokite.', 'info');
     }}, 'Visos prekės – į atsargas su kortelėmis') : null, ' ',
+    troubled ? null : [h('button', {type: 'button', class: 'btn btn-small', title: 'Nuolaida, suma dokumente, PVM kodas ir eilutės tipas', onclick: () => { allColumns = !allColumns; drawForm(p.validation); }}, all ? 'Mažiau stulpelių' : 'Visi stulpeliai'), ' '],
     editable ? h('button', {class: 'btn btn-small', onclick: () => { model.lines.push({description: '', quantity: '1', unit: 'vnt.', unitPrice: '', discount: '0', sourceNet: '', vatRate: '21', taxCode: '', accountCode: '', lineType: '', vatTreatment: '', userClassified: false}); markDirty(); drawForm(p.validation); }}, '+ Pridėti eilutę') : null);
   }
 

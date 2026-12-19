@@ -1,5 +1,5 @@
 // Ilgalaikis turtas: register with net book values, asset cards, monthly depreciation runs, disposal.
-import {h, clear, get, post, put, del, pageHeader, section, table, money, date, guard, select, input, field, can, today, confirmDialog, promptDialog, badge, toast, tip} from '../core.mjs';
+import {h, clear, get, post, put, del, pageHeader, section, table, money, date, guard, select, input, field, can, today, confirmDialog, promptDialog, badge, toast, tip, more} from '../core.mjs';
 
 const STATUS = {active: ['Naudojamas', 'done'], disposed: ['Nurašytas', 'muted']};
 const RUN = {posted: ['Kontuota', 'done'], cancelled: ['Atšaukta', 'muted']};
@@ -91,10 +91,11 @@ async function card(main, id, state) {
     fromInvoice,
     section('Kortelė', h('form', {onsubmit: save},
       h('div', {class: 'form-grid'}, field('Inventorinis Nr.', f.inv_no), field('Pavadinimas', f.name), field('Turto sąskaita', f.cost_account), field('Įsigijimo (naudojimo pradžios) data', f.acquisition_date),
-        field('Įsigijimo savikaina, €', f.cost), field('Likvidacinė vertė, €', f.residual_value), field('Naudingo tarnavimo laikas, mėn.', f.useful_life_months, h('span', null, 'arba įveskite metais: ', years)),
+        field('Įsigijimo savikaina, €', f.cost), field('Naudingo tarnavimo laikas, mėn.', f.useful_life_months, h('span', null, 'arba įveskite metais: ', years))),
+      more(h('div', {class: 'form-grid'}, field('Likvidacinė vertė, €', f.residual_value),
         field('Nusidėvėjimas skaičiuojamas nuo', f.depreciation_start, 'Tuščia – nuo kito mėnesio po naudojimo pradžios'), field('Sukaupto nusidėvėjimo sąskaita', f.depreciation_account), field('Sąnaudų sąskaita', f.expense_account),
         field('Perkeltas sukauptas nusidėvėjimas, €', f.opening_accumulated, 'Turtui, įsigytam prieš pradedant naudoti programą'), field('Sukauptas iki mėnesio (imtinai)', f.opening_period),
-        field('Buvimo vieta', f.location), field('Atsakingas asmuo', f.responsible), field('Pastabos', f.notes)),
+        field('Buvimo vieta', f.location), field('Atsakingas asmuo', f.responsible), field('Pastabos', f.notes))),
       tip('Tiesiogiai proporcingas (tiesinis) metodas: (savikaina − likvidacinė vertė) / tarnavimo laikas mėnesiais; paskutinį mėnesį – likutis. Mokesčiams taikomi normatyviniai laikai (Pelno mokesčio įstatymo 1 priedas), pvz. kompiuteriai – 3 m., baldai – 6 m., lengvieji automobiliai – 6 m.'),
       edit ? h('button', {class: 'btn btn-primary'}, a ? 'Išsaugoti' : 'Sukurti kortelę') : null)),
     a ? section('Nusidėvėjimo istorija ir grafikas', h('div', {class: 'two-col'},

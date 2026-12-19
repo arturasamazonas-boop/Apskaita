@@ -1,5 +1,5 @@
 // Prekės / Paslaugos: product list, product card (all fields + user-defined rodikliai), stock balances and movements.
-import {h, clear, get, post, put, del, pageHeader, section, table, money, eur, date, guard, select, input, field, pager, debounce, can, modal, today, confirmDialog, tip} from '../core.mjs';
+import {h, clear, get, post, put, del, pageHeader, section, table, money, eur, date, guard, select, input, field, pager, debounce, can, modal, today, confirmDialog, tip, more, fold} from '../core.mjs';
 
 const KIND = {goods: 'Prekė', service: 'Paslauga'};
 const MOVE = {purchase: 'Pirkimas', sale: 'Pardavimas', opening: 'Pradinis likutis', adjustment: 'Inventorizacijos koregavimas', writeoff: 'Nurašymas'};
@@ -106,11 +106,11 @@ async function card(main, id, state) {
         field('Prekių grupė', f.group_name), field('Brūkšninis kodas (EAN)', f.barcode), h('label', {class: 'check'}, f.active, ' Aktyvi'), h('label', {class: 'check'}, f.track_stock, ' Skaičiuoti likutį'))),
       section('Rodikliai', attrBox, ro ? null : h('div', {class: 'actions'}, h('button', {type: 'button', class: 'btn', onclick: newAttr}, '+ Naujas rodiklis'),
         h('a', {class: 'btn btn-link', href: '#/prekes/rodikliai'}, 'Tvarkyti rodiklius'))),
-      section('Kainos ir apskaita', h('div', {class: 'form-grid'}, field('Pardavimo kaina be PVM', f.unit_price), field('Pirkimo kaina be PVM', f.purchase_price), field('PVM kodas', f.tax_code),
-        field('Pajamų sąskaita', f.revenue_account), field('Pirkimo sąskaita', f.expense_account, 'Prekėms perparduoti – 204 (atsargos), ne sąnaudos'))),
-      section('Tiekimas ir sandėlis', h('div', {class: 'form-grid'}, field('Pagrindinis tiekėjas', f.supplier_id), field('Tiekėjo prekės kodas', f.supplier_sku), field('Gamintojas', f.manufacturer),
+      section('Kainos ir apskaita', h('div', {class: 'form-grid'}, field('Pardavimo kaina be PVM', f.unit_price), field('Pirkimo kaina be PVM', f.purchase_price), field('PVM kodas', f.tax_code)),
+        more(h('div', {class: 'form-grid'}, field('Pajamų sąskaita', f.revenue_account), field('Pirkimo sąskaita', f.expense_account, 'Prekėms perparduoti – 204 (atsargos), ne sąnaudos')))),
+      fold('Tiekimas ir sandėlis', h('div', {class: 'form-grid'}, field('Pagrindinis tiekėjas', f.supplier_id), field('Tiekėjo prekės kodas', f.supplier_sku), field('Gamintojas', f.manufacturer),
         field('Kilmės šalis', f.origin_country), field('KN kodas', f.cn_code, 'Kombinuotoji nomenklatūra (Intrastat)'), field('Svoris, kg', f.weight_kg), field('Vieta sandėlyje', f.location), field('Minimalus likutis', f.min_stock))),
-      section('Aprašymas', h('div', {class: 'form-grid wide-fields'}, field('Aprašymas', f.description), field('Vidinės pastabos', f.notes))),
+      fold('Aprašymas ir pastabos', h('div', {class: 'form-grid wide-fields'}, field('Aprašymas', f.description), field('Vidinės pastabos', f.notes))),
       ro ? null : h('div', {class: 'actions sticky-actions'}, h('button', {class: 'btn btn-primary'}, 'Išsaugoti kortelę'))),
     id && p.track_stock ? section('Likutis', h('dl', {class: 'dl'}, h('dt', null, 'Likutis dabar'), h('dd', null, h('strong', null, `${qty(p.stock || 0)} ${p.unit}`)),
       h('dt', null, 'Vidutinė savikaina'), h('dd', null, p.avg_cost ? eur(p.avg_cost) : '—'), h('dt', null, 'Nupirkta / parduota'), h('dd', null, `${qty(p.totals.purchased)} / ${qty(p.totals.sold)}`),

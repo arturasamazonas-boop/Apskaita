@@ -350,3 +350,5 @@ h1 > .tip, h2 > .tip, h3 > .tip { font-size: 1rem; margin-left: .15rem; }
 @media (prefers-color-scheme: dark) { .from-doc > input, .from-doc > select { background-color: #33270b; border-color: #8a6a12; } .star { color: #f2c25c; } }
 details.more { margin-top: .8rem; } details.more > summary { cursor: pointer; color: var(--primary); font-weight: 600; font-size: .9rem; } details.more[open] > summary { margin-bottom: .7rem; }
 @media print { .tip, .star { display: none !important; } }
+details.fold > summary { font-size: 1.05rem; color: var(--text); } details.fold:not([open]) { padding-top: .7rem; padding-bottom: .7rem; }
+.lines.compact .col-extra { display: none; }
