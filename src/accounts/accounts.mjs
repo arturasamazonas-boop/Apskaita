@@ -512,7 +512,7 @@ export async function createAccounts(config, {log = console, env = process.env, 
     }
   }
 
-  return {handle, pool, apps, sentCodes, warm, requestCode, verifyCode, createCompany, companiesOf,
+  return {handle, pool, apps, stopCompany: closeEntry, sentCodes, warm, requestCode, verifyCode, createCompany, companiesOf,
     all: () => [...apps.values()].filter((e) => e.app).map((e) => e.app),
     async close() { clearInterval(sweeper); await warm.catch(() => {}); for (const key of [...apps.keys()]) { await apps.get(key)?.promise?.catch(() => {}); await closeEntry(key); } await pool.end(); }};
 }
