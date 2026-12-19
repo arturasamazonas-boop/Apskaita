@@ -19,6 +19,7 @@ const FILES = {
   '/palukanos/app.css': ['public/css/palukanos.css', 'text/css; charset=utf-8'],
   '/palukanos/app.mjs': ['public/js/palukanos/app.mjs', JS],
   '/palukanos/read.mjs': ['public/js/palukanos/read.mjs', JS],
+  '/palukanos/date-field.mjs': ['public/js/date-field.mjs', JS],
   '/palukanos/lib/loans/interest.mjs': ['src/loans/interest.mjs', JS],
   '/palukanos/lib/loans/contract-parser.mjs': ['src/loans/contract-parser.mjs', JS],
   '/palukanos/lib/loans/interest-report.xlsx.mjs': ['src/loans/interest-report.xlsx.mjs', JS],

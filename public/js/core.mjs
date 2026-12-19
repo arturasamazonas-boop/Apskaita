@@ -1,5 +1,6 @@
 // UI core: safe DOM builder, API client, formatting, toasts, modals, routing helpers.
 // All text is inserted as text nodes (never innerHTML) to keep document content inert.
+import {dateField} from './date-field.mjs';
 
 export function h(tag, attrs, ...children) {
   const el = document.createElement(tag);
@@ -14,8 +15,8 @@ export function h(tag, attrs, ...children) {
       else el.setAttribute(k, v === true ? '' : String(v));
     }
   }
-  // A year has four digits: without an upper bound browsers let six be typed.
-  if (tag === 'input' && el.type === 'date' && !el.max) el.max = '9999-12-31';
+  // Dates are always shown year-month-day, not in the browser's own order (see date-field.mjs).
+  if (tag === 'input' && el.type === 'date') dateField(el);
   append(el, children);
   return el;
 }

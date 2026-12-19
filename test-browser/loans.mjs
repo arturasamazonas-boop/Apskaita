@@ -43,7 +43,7 @@ try {
   await page.fill('#' + await page.$eval('label:text-is("Pinigų gavimo diena")', (l) => l.htmlFor), '2026-03-20');
   await page.click('button:text("Išsaugoti paskolą")');
   await page.waitForSelector('h1:text-matches("Gauta paskola Nr. P-2026/07")');
-  await page.fill('input[type=date]', '2026-09-30'); await page.dispatchEvent('input[type=date]', 'change');
+  await page.fill('input.date-input', '2026-09-30'); await page.dispatchEvent('input.date-input', 'change');
   await page.waitForSelector('text=Palūkanos iki 2026-09-30');
   // New loans include the repayment day by default (as interest statements count it): 801,37; without it 797,26.
   await page.waitForFunction(() => /801,37/.test(document.body.textContent));
@@ -73,8 +73,8 @@ try {
   await page.waitForSelector('a:text("P-2026/07 (2026-03-15)")');
   const calc = page.locator('section:has(h2:text("Skaičiavimas ranka"))');
   await calc.locator('input >> nth=0').fill('10 000,00');
-  await calc.locator('input[type=date] >> nth=0').fill('2026-01-01');
-  await calc.locator('input[type=date] >> nth=1').fill('2026-12-31');
+  await calc.locator('input.date-input >> nth=0').fill('2026-01-01');
+  await calc.locator('input.date-input >> nth=1').fill('2026-12-31');
   await calc.locator('input >> nth=3').fill('5');
   await calc.locator('input[type=checkbox]').check();
   await calc.locator('button:text("Skaičiuoti")').click();

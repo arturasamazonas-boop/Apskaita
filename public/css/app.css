@@ -332,3 +332,7 @@ select.co-switch option { color: #1d2733; background: #fff; font-weight: 400; }
 .oauth-list { margin: .25rem 0 .75rem 1.1rem; padding: 0; } .oauth-list li { margin: .2rem 0; }
 .login-card .btn-block + .btn-block { margin-top: .5rem; }
 .login-tools { margin: 1rem 0 0; padding-top: .9rem; border-top: 1px solid var(--border); text-align: center; font-size: .88rem; color: var(--muted); }
+
+/* Date fields: year-month-day text with the browser's calendar behind the icon (public/js/date-field.mjs). */
+.date-input { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235a6875' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='16' rx='2'/%3E%3Cpath d='M3 10h18M8 3v4M16 3v4'/%3E%3C/svg%3E") !important; background-repeat: no-repeat !important; background-position: right .55rem center !important; background-size: 1.05rem !important; padding-right: 2.1rem !important; font-variant-numeric: tabular-nums; }
+.date-input.date-bad { border-color: #a3261d !important; }

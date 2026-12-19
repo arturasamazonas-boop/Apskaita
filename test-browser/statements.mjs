@@ -20,7 +20,7 @@ try {
   await page.click('.menu-top:text("Ataskaitos")');
   await page.getByRole('menuitem', {name: 'Sutrumpintas balansas (2 priedas)'}).click();
   await page.waitForSelector('.fs-table');
-  await page.fill('input[type=date] >> nth=0', '2026-06-30'); await page.dispatchEvent('input[type=date] >> nth=0', 'change');
+  await page.fill('input.date-input >> nth=0', '2026-06-30'); await page.dispatchEvent('input.date-input >> nth=0', 'change');
   await page.waitForFunction(() => document.querySelector('.fs-title')?.textContent.startsWith('2026-06-30'));
   assert.match(await page.textContent('.issue-ok'), /Turtas lygus/);
   if (out) await page.screenshot({path: `${out}/1-balansas.png`, fullPage: true});

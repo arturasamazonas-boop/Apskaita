@@ -5,6 +5,7 @@ import {calcInterest, BASES} from '/palukanos/lib/loans/interest.mjs';
 import {parseLoanContract} from '/palukanos/lib/loans/contract-parser.mjs';
 import {interestReportWorkbook} from '/palukanos/lib/loans/interest-report.xlsx.mjs';
 import {readAgreement, warmUp} from '/palukanos/read.mjs';
+import {dateField} from '/palukanos/date-field.mjs';
 
 const root = document.getElementById('app');
 function h(tag, attrs, ...kids) {
@@ -17,8 +18,8 @@ function h(tag, attrs, ...kids) {
     else if (k === 'checked') el.checked = !!v;
     else el.setAttribute(k, v === true ? '' : v);
   }
-  // A year has four digits: without an upper bound browsers let six be typed.
-  if (tag === 'input' && el.type === 'date' && !el.max) el.max = '9999-12-31';
+  // Dates are always shown year-month-day, not in the browser's own order.
+  if (tag === 'input' && el.type === 'date') dateField(el);
   for (const kid of kids.flat(3)) if (kid !== null && kid !== undefined && kid !== false) el.append(kid);
   return el;
 }
@@ -26,7 +27,8 @@ const clear = (el, ...kids) => { el.replaceChildren(...kids.flat(3).filter((k) =
 const today = () => new Intl.DateTimeFormat('sv-SE').format(new Date());
 const money = (v) => new Intl.NumberFormat('lt-LT', {minimumFractionDigits: 2, maximumFractionDigits: 2}).format(Number(v));
 const pct = (v) => `${String(Number(v)).replace('.', ',')} %`;
-const ISO = /^\d{4}-\d{2}-\d{2}$/;
+/** A real calendar date written year-month-day. */
+const ISO = {test: (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '') && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v};
 /** "10 000,50" → "10000.50"; '' when it is not a number. */
 const num = (v) => { const t = String(v ?? '').replace(/[\s  ]/g, '').replace(',', '.'); return /^\d+(\.\d+)?$/.test(t) ? t : ''; };
 
@@ -94,7 +96,7 @@ function renderEvents() {
       hint);
   }));
 }
-const addEvent = (kind) => { events.push(newEvent(kind)); renderEvents(); recalc(); eventsBox.lastElementChild?.querySelector('input[type=date]')?.focus(); };
+const addEvent = (kind) => { events.push(newEvent(kind)); renderEvents(); recalc(); eventsBox.lastElementChild?.querySelector('.date-input')?.focus(); };
 
 // ---------------------------------------------------------------- the agreement
 const dropNote = h('p', {class: 'drop-note'});
