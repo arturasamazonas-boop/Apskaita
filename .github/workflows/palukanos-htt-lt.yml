@@ -1,0 +1,79 @@
+name: Skaičiuoklė į htt.lt/palukanos
+
+# Palūkanų skaičiuoklės kopija IV.lt talpinime. Pati programa (apskaita.htt.lt) diegiama Render – šis veiksmas jos neliečia.
+#   – ranka: Actions → „Skaičiuoklė į htt.lt/palukanos“ → Run workflow (check / deploy, galima „tik parodyti“);
+#   – automatiškai: kai main šakoje pasikeičia skaičiuoklės failai.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'check – prisijungti ir parodyti katalogą (nieko nekeičia); deploy – įkelti skaičiuoklę'
+        type: choice
+        options: [check, deploy]
+        default: check
+      ftp_host:
+        description: 'FTP serveris, jei kitas nei paslaptyje (nebūtina)'
+        required: false
+      dry_run:
+        description: 'deploy: tik parodyti, kas būtų įkelta'
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - 'public/palukanos.html'
+      - 'public/css/palukanos.css'
+      - 'public/js/palukanos/**'
+      - 'public/js/date-field.mjs'
+      - 'src/loans/**'
+      - 'src/lib/money.mjs'
+      - 'src/lib/errors.mjs'
+      - 'src/tools/palukanos.mjs'
+      - 'tools/build-palukanos.mjs'
+      - 'tools/deploy-palukanos.sh'
+      - 'package-lock.json'
+
+concurrency:
+  group: palukanos-htt-lt
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FTP_URL: ${{ secrets.FTP }}
+      FTP_HOST: ${{ secrets.FTP_HOST }}
+      FTP_USER: ${{ secrets.FTP_USER }}
+      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+      FTP_DIR: ${{ vars.FTP_DIR }}
+      FTP_PORT: ${{ vars.FTP_PORT }}
+      FTP_HOST_OVERRIDE: ${{ inputs.ftp_host }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Įrankiai
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+      - run: npm ci --omit=optional
+      # Prieš įkeliant: failų sąrašas ir saugumo taisyklė patikrinami testu.
+      - name: Skaičiuoklės paruošimo patikra
+        run: node --test test/45-palukanos-static.test.mjs
+      - name: Ar yra FTP prisijungimas
+        id: ftp
+        run: |
+          if [ -n "$FTP_URL" ] || { [ -n "$FTP_HOST" ] && [ -n "$FTP_USER" ] && [ -n "$FTP_PASSWORD" ]; }; then echo "ok=1" >> "$GITHUB_OUTPUT"; else
+            echo "::warning::FTP prisijungimas šioje repozitorijoje dar neįrašytas (Settings → Secrets and variables → Actions → paslaptis FTP). Skaičiuoklė neįkelta."; echo "ok=" >> "$GITHUB_OUTPUT"; fi
+      - name: Katalogo patikrinimas
+        if: steps.ftp.outputs.ok && github.event_name == 'workflow_dispatch' && inputs.action == 'check'
+        run: bash tools/deploy-palukanos.sh check
+      - name: Įkėlimas
+        if: steps.ftp.outputs.ok && (github.event_name == 'push' || inputs.action == 'deploy')
+        env:
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+        run: bash tools/deploy-palukanos.sh deploy

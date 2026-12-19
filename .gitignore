@@ -5,3 +5,4 @@ node_modules/
 var/
 fixtures/.tmp/
 *.log
+dist/
