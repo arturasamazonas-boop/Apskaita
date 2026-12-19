@@ -27,6 +27,7 @@ const fail = (message) => { throw new ToolError(message); };
 
 const INSTRUCTIONS = `Apskaita – an accounting program for Lithuanian companies. The person may keep several companies; every tool works on one of them.
 - Start with list_companies: it gives each company's name, company code, VAT code and bank accounts (IBAN). Use them to decide which company a document belongs to; when it is not clear, ask the person – never guess.
+- When a document belongs to a company the person does not have yet, say so and ask whether to create it. Only after a clear yes call create_company, then file the document.
 - A bank statement: read it, then call import_bank_statement with the statement's own IBAN. The server finds the company by that IBAN and refuses a statement whose account is not registered in the company.
 - When you hold the file itself and can run shell commands that reach this server's host, prefer request_file_upload: it gives a one-time address to send the original file to, and the program reads it with its own reader and keeps the original. Otherwise read the document yourself and use the tools below.
 - An invoice: call create_invoice_draft. It becomes a draft in the program's document inbox; the person reviews and approves it there. Nothing is posted to the ledger by this connector.
@@ -38,6 +39,18 @@ const TOOLS = [
   {name: 'list_companies', title: 'Įmonių sąrašas',
     description: 'The person\'s companies with what identifies each: name, company code, VAT code, bank accounts (IBAN, currency) and the person\'s role. Call this first to decide which company a document belongs to.',
     inputSchema: {type: 'object', properties: {}, additionalProperties: false}, annotations: {readOnlyHint: true, openWorldHint: false}},
+  {name: 'create_company', title: 'Nauja įmonė',
+    description: `Creates a new company for the person (they become its administrator) with its own empty books, and fills in what is known: company code, VAT code, address, bank account. Call it ONLY after the person has clearly agreed to create this very company in this conversation – never because a document merely names a company you do not find. Check list_companies first: a company with the same code or name is not created twice.`,
+    inputSchema: {type: 'object', properties: {
+      name: {type: 'string', description: 'The company\'s name as it should appear, e.g. "UAB Pavyzdys".'},
+      company_code: {type: 'string', description: 'Lithuanian company code, 7–9 digits.'},
+      vat_code: {type: 'string', description: 'VAT payer code (LT + 9 or 12 digits). Give it only when the company is a VAT payer.'},
+      address: {type: 'string'},
+      iban: {type: 'string', description: 'The company\'s bank account, if known – registered so that its statements can be imported.'},
+      bank_name: {type: 'string'},
+      confirmed_by_person: {type: 'boolean', description: 'true only when the person said yes to creating this company.'},
+    }, required: ['name', 'confirmed_by_person'], additionalProperties: false},
+    annotations: {readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false}},
   {name: 'company_overview', title: 'Įmonės apžvalga',
     description: 'Key figures of one company: sales and payments received in the period, unpaid sales and purchase invoices, documents waiting for review, tax deadlines, unreconciled bank transactions.',
     inputSchema: {type: 'object', properties: {company: companyArg, from: {type: 'string', description: 'Period start, YYYY-MM-DD (default: first day of this month).'}, to: {type: 'string', description: 'Period end, YYYY-MM-DD (default: today).'}}, required: ['company'], additionalProperties: false},
@@ -139,7 +152,7 @@ function internalResponse() {
   return res;
 }
 
-export function createMcp({pool, config, oauth, companiesOf, membership, appFor, audit, log = console, now = () => new Date()}) {
+export function createMcp({pool, config, oauth, companiesOf, membership, appFor, createCompany, audit, log = console, now = () => new Date()}) {
   // ---------------------------------------------------------------- the company application, called in-process
   async function call(user, c, method, url, body) {
     let entry;
@@ -233,6 +246,33 @@ export function createMcp({pool, config, oauth, companiesOf, membership, appFor,
     async list_companies(user, a, origin) {
       const list = await companies(user);
       return {companies: list.map((c) => describe(c, origin)), ...(list.length ? {} : {note: 'The person has no companies yet. A company is created in the program: ' + origin + '/#nauja'})};
+    },
+
+    async create_company(user, a, origin) {
+      if (a.confirmed_by_person !== true) fail('Įmonė kuriama tik žmogui aiškiai sutikus. Paklauskite, ar sukurti šią įmonę, ir kvieskite dar kartą su confirmed_by_person: true.');
+      const name = s(a.name, 120);
+      if (name.length < 2) fail('Nurodykite įmonės pavadinimą.');
+      const code = s(a.company_code, 20).replace(/\s/g, ''), vat = s(a.vat_code, 20).toUpperCase().replace(/\s/g, ''), iban = normIban(a.iban);
+      if (code && !/^\d{7,9}$/.test(code)) fail('Įmonės kodas turi būti 7–9 skaitmenys.');
+      if (vat && !/^LT(\d{9}|\d{12})$/.test(vat)) fail('PVM mokėtojo kodas turi būti LT ir 9 arba 12 skaitmenų.');
+      if (iban && !/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(iban)) fail('IBAN neatpažintas.');
+      const list = await companies(user, {fresh: true});
+      const same = list.find((c) => (code && c.identity.company_code === code) || fold(c.name) === fold(name) || fold(c.identity.legal_name) === fold(name));
+      if (same) fail(`Tokia įmonė jau yra: „${same.name}“ (${same.slug}). Nauja nesukurta.`);
+      const owner = iban && list.find((c) => c.identity.bank_accounts.some((b) => normIban(b.iban) === iban));
+      if (owner) fail(`Sąskaita ${iban} jau užregistruota įmonėje „${owner.name}“. Patikrinkite, ar dokumentas nėra tos įmonės. Nauja nesukurta.`);
+      let made;
+      try { made = await createCompany(user, name); } catch (e) { fail(e instanceof AppError ? e.message : 'Įmonės sukurti nepavyko.'); }
+      const c = (await companiesOf(user.id)).find((x) => x.id === String(made.id));
+      const row = await member(user, c);
+      const notes = [];
+      // Details and the bank account are filled in through the company's own API; a detail it refuses does not undo the company.
+      try { await call(user, row, 'PUT', '/api/settings/company', {json: {name, company_code: code, vat_code: vat, vat_registered: !!vat, address: s(a.address)}}); } catch (e) { notes.push(`Rekvizitai neįrašyti: ${e.message}`); }
+      if (iban) { try { await call(user, row, 'POST', '/api/bank/accounts', {json: {iban, name: s(a.bank_name, 60) ? `${s(a.bank_name, 60)} ${iban.slice(-4)}` : `Banko sąskaita ${iban.slice(-4)}`, bank_name: s(a.bank_name, 80), currency: 'EUR'}}); } catch (e) { notes.push(`Banko sąskaita neužregistruota: ${e.message}`); } }
+      const id = await identity(c, {fresh: true});
+      await audit(pool, user.id, 'mcp.company_create', c.id, {name});
+      return {created: true, ...describe({...c, identity: id}, origin), ...(notes.length && {not_done: notes}),
+        next: 'Įmonė sukurta su tuščia apskaita ir standartiniu sąskaitų planu. Likusius nustatymus (PVM, numeracijos serijas, pradinius likučius) žmogus užpildo programoje pirmą kartą ją atidaręs.'};
     },
 
     async company_overview(user, a, origin) {

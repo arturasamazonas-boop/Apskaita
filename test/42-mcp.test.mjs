@@ -191,7 +191,7 @@ test('the protocol: initialize, the list of tools, notifications, unknown method
   const note = await fetch(`${base}/mcp`, {method: 'POST', headers: {'content-type': 'application/json', authorization: `Bearer ${ownerToken}`}, body: JSON.stringify({jsonrpc: '2.0', method: 'notifications/initialized'})});
   assert.equal(note.status, 202);
   const list = (await rpc(ownerToken, 'tools/list')).body.result.tools;
-  assert.deepEqual(list.map((t) => t.name), ['list_companies', 'company_overview', 'import_bank_statement', 'request_file_upload', 'add_bank_account', 'list_bank_transactions', 'create_invoice_draft', 'list_inbox', 'search']);
+  assert.deepEqual(list.map((t) => t.name), ['list_companies', 'create_company', 'company_overview', 'import_bank_statement', 'request_file_upload', 'add_bank_account', 'list_bank_transactions', 'create_invoice_draft', 'list_inbox', 'search']);
   for (const t of list) { assert.equal(t.inputSchema.type, 'object'); assert.ok(t.description.length > 40, t.name); assert.equal(typeof t.annotations.readOnlyHint, 'boolean'); }
   assert.equal((await rpc(ownerToken, 'no/such')).body.error.code, -32601);
   assert.equal((await fetch(`${base}/mcp`, {headers: {authorization: `Bearer ${ownerToken}`}})).status, 405);
@@ -311,6 +311,24 @@ test('a new bank account is added by an administrator, once, and not when anothe
   assert.equal(ok.company, 'alfa'); assert.equal(ok.new_transactions, 1);
 });
 
+test('a company the person does not have is created only after they agreed, once, with its details and bank account', async () => {
+  const IBAN_NEW = 'LT601010012345678901';
+  assert.match((await tool(ownerToken, 'create_company', {name: 'UAB Gama', confirmed_by_person: false})).error, /tik žmogui aiškiai sutikus/);
+  assert.match((await tool(ownerToken, 'create_company', {name: 'UAB Alfa', confirmed_by_person: true})).error, /jau yra/);
+  assert.match((await tool(ownerToken, 'create_company', {name: 'UAB Kita', company_code: '305555555', confirmed_by_person: true})).error, /jau yra: „MB Beta“/);
+  assert.match((await tool(ownerToken, 'create_company', {name: 'UAB Kita', iban: IBAN_B, confirmed_by_person: true})).error, /jau užregistruota įmonėje „MB Beta“/);
+  assert.match((await tool(ownerToken, 'create_company', {name: 'UAB Kita', company_code: '12', confirmed_by_person: true})).error, /7–9 skaitmenys/);
+  assert.equal((await tool(ownerToken, 'list_companies')).companies.length, 2, 'nothing was created by the refused calls');
+  const r = await tool(ownerToken, 'create_company', {name: 'UAB Gama', company_code: '306666666', vat_code: 'LT100006666611', address: 'Vilnius', iban: IBAN_NEW, bank_name: 'SEB', confirmed_by_person: true});
+  assert.equal(r.error, undefined, r.error);
+  assert.equal(r.created, true); assert.equal(r.company, 'gama'); assert.equal(r.company_code, '306666666'); assert.equal(r.vat_payer, true); assert.equal(r.your_role, 'admin');
+  assert.deepEqual(r.bank_accounts.map((b) => b.iban), [IBAN_NEW]); assert.equal(r.not_done, undefined);
+  // The statement that started it now finds its company.
+  const st = await tool(ownerToken, 'import_bank_statement', {iban: IBAN_NEW, transactions: [{date: '2026-12-05', amount: '300.00', counterparty: 'UAB Pirkėjas', purpose: 'Avansas'}]});
+  assert.equal(st.company, 'gama'); assert.equal(st.new_transactions, 1);
+  assert.equal((await owner.get('/api/account/me')).body.companies.some((c) => c.slug === 'gama'), true, 'the person sees it in the program');
+});
+
 const camt = (iban, ref, day) => `<?xml version="1.0" encoding="UTF-8"?><Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02"><BkToCstmrStmt><GrpHdr><MsgId>${ref}</MsgId><CreDtTm>2026-09-30T10:00:00</CreDtTm></GrpHdr><Stmt><Id>${ref}</Id><CreDtTm>2026-09-30T10:00:00</CreDtTm>
 <Acct><Id><IBAN>${iban}</IBAN></Id><Ccy>EUR</Ccy></Acct>
 <Bal><Tp><CdOrPrtry><Cd>OPBD</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">0.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-09-01</Dt></Dt></Bal>
@@ -374,5 +392,5 @@ test('the person sees their connections and ends one: its tokens stop working at
   assert.equal((await tokenCall({grant_type: 'refresh_token', refresh_token: c.tokens.refresh_token, client_id: c.client.client_id})).body.error, 'invalid_grant');
   assert.equal((await rpc(ownerToken, 'tools/list')).status, 200);
   const log = (await acc.pool.query(`SELECT action FROM account_audit WHERE action LIKE 'mcp.%'`)).rows.map((r) => r.action);
-  for (const a of ['mcp.approve', 'mcp.bank_import', 'mcp.invoice_draft', 'mcp.bank_account', 'mcp.disconnect']) assert.ok(log.includes(a), a);
+  for (const a of ['mcp.approve', 'mcp.company_create', 'mcp.bank_import', 'mcp.invoice_draft', 'mcp.bank_account', 'mcp.disconnect']) assert.ok(log.includes(a), a);
 });

@@ -195,7 +195,7 @@ See [FX.md](FX.md#tests).
 | `39-invoice-edit-delete` | A goods invoice corrected on the same invoice and entry (quantity, buyer, cost, stock); deletion with the number given back or a gap reported; annulled, paid and credited invoices; a deleted purchase back in the inbox; locked period. |
 | `40-payroll-payments` | Pay-outs per employee booked D 4480 / K bank, limits and removal; GPM313 by pay-out dates (advance after the 15th, the rest next month), the two months adding up to the sheet. |
 
-`41-accounts` covers accounts (`ACCOUNTS=true`): codes (hash only, expiry, attempts, limits, one use), the 90-day sliding session and CSRF, several companies with separate databases, isolation between people, invitations and roles, renaming, archiving and the environments that existed before.
+`41-accounts` covers accounts (`ACCOUNTS=true`): codes (hash only, expiry, attempts, limits, one use), the 365-day sliding session and CSRF, several companies with separate databases, isolation between people, invitations and roles, renaming, archiving and the environments that existed before.
 
 `42-mcp` covers the AI connector: OAuth (registration, approval, PKCE, one-time codes, token expiry, refresh rotation and reuse), the protocol, every tool, filing a statement into the company that owns the account and never into another, the one-time upload address, roles and ending a connection.
 

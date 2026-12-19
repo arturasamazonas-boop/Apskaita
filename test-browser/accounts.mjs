@@ -157,8 +157,10 @@ try {
 
   await step('the demo company: from the top bar when signed in; from the sign-in page without signing in', async () => {
     const sw = page.getByLabel('Įmonė', {exact: true});
-    await sw.locator('option', {hasText: '(demonstracija)'}).waitFor({state: 'attached'});
-    await sw.selectOption({label: 'Demo (demonstracija)'});
+    await sw.locator('option', {hasText: 'Demonstracinė įmonė'}).waitFor({state: 'attached'});
+    // Apart from the person's own companies: below the line, next to "Tvarkyti įmones…".
+    assert.deepEqual(await sw.locator('option').allTextContents(), ['MB Antroji', 'UAB Pirmoji', '──────────', 'Demonstracinė įmonė', 'Tvarkyti įmones…']);
+    await sw.selectOption({label: 'Demonstracinė įmonė'});
     await page.waitForURL(/\/c\/demo\/#\/pardavimai$/);
     await page.getByText('Demonstracija · bendri duomenys').waitFor();
     await page.getByRole('button', {name: 'Atsijungti'}).waitFor();   // still her own session

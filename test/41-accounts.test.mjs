@@ -116,17 +116,17 @@ test('registration and sign-in: a 6-digit code by e-mail, wrong codes counted, o
   assert.equal(last.status, 429); assert.equal(last.body.code, 'too_many');
 });
 
-test('staying signed in: a 90-day cookie, renewed while in use; sign-out ends it', async () => {
+test('staying signed in: a 365-day cookie, renewed while in use; sign-out ends it', async () => {
   const c = client();
   const v = await c.signIn('ilgai@test.lt');
-  assert.match(v.setCookie, /^acc=[a-f0-9]{64}; HttpOnly; SameSite=Lax; Path=\/; Max-Age=7776000/);
-  tick(60 * 86400);
+  assert.match(v.setCookie, /^acc=[a-f0-9]{64}; HttpOnly; SameSite=Lax; Path=\/; Max-Age=31536000/);
+  tick(300 * 86400);
   const me = await c.get('/api/account/me');
-  assert.equal(me.status, 200); assert.match(me.setCookie || '', /Max-Age=7776000/, 'renewed');
-  tick(80 * 86400);
-  assert.equal((await c.get('/api/account/me')).status, 200, 'still signed in 140 days after the code, because it was used meanwhile');
-  tick(91 * 86400);
-  assert.equal((await c.get('/api/account/me')).status, 401, 'unused for more than 90 days');
+  assert.equal(me.status, 200); assert.match(me.setCookie || '', /Max-Age=31536000/, 'renewed');
+  tick(300 * 86400);
+  assert.equal((await c.get('/api/account/me')).status, 200, 'still signed in 600 days after the code, because it was used meanwhile');
+  tick(366 * 86400);
+  assert.equal((await c.get('/api/account/me')).status, 401, 'unused for more than 365 days');
   const d = client(); await d.signIn('ilgai@test.lt');
   const cookie = d.cookie();
   assert.equal((await d.post('/api/account/logout')).status, 200);

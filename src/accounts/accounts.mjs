@@ -406,7 +406,7 @@ export async function createAccounts(config, {log = console, env = process.env, 
 
   // ---------------------------------------------------------------- the connector for AI assistants (MCP)
   const oauth = createOAuth({pool, config, now, log, audit});
-  const mcp = createMcp({pool, config, oauth, companiesOf, membership, appFor, audit, log, now});
+  const mcp = createMcp({pool, config, oauth, companiesOf, membership, appFor, createCompany, audit, log, now});
   // What the approval page shows, and the person's answer.
   router.get('/api/account/oauth/request', async ({user, url}) => {
     const r = await oauth.describeRequest(Object.fromEntries(url.searchParams));
