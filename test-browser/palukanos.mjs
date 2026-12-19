@@ -109,6 +109,8 @@ try {
     // The parties and the agreement's number and date are in sight; the day-count basis is folded away.
     for (const label of ['Paskolos davėjas', 'Paskolos gavėjas', 'Sutarties Nr.', 'Sutarties data']) assert.ok(await page.getByLabel(label).isVisible(), label);
     assert.equal(await page.getByLabel('Dienų skaičiavimo bazė').isVisible(), false);
+    // Years of four digits only, in every date field.
+    assert.deepEqual(await page.locator('input[type=date]').evaluateAll((els) => [...new Set(els.map((e) => e.max))]), ['9999-12-31']);
     await page.getByText('Papildomi nustatymai').click();
     await page.getByLabel('Dienų skaičiavimo bazė').selectOption('act365');
     await page.getByLabel('Skaičiuoti iki (imtinai)').fill('2026-12-31');
