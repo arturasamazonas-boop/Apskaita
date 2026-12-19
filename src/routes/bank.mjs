@@ -5,7 +5,7 @@ import {readJson} from '../http.mjs';
 import {audit} from '../audit.mjs';
 import {importStatement} from '../bank/import.mjs';
 import {FORMATS} from '../bank/parsers.mjs';
-import {editRecon, approveRecon, applyAdvance, proposeForTransaction, computeRecon} from '../bank/matching.mjs';
+import {editRecon, approveRecon, undoRecon, applyAdvance, proposeForTransaction, computeRecon} from '../bank/matching.mjs';
 import {invoiceBalances} from '../ledger/balances.mjs';
 import {normalizeIban, ibanValid} from '../extraction/ids.mjs';
 import {money} from '../lib/money.mjs';
@@ -100,6 +100,8 @@ export function register(r, deps) {
   });
   r.put('/api/bank/transactions/:id/proposal', async ({req, user, params}) => editRecon(pool, user, params.id, await readJson(req)));
   r.post('/api/bank/transactions/:id/approve', async ({req, user, params}) => approveRecon(pool, user, params.id, await readJson(req)));
+  // Take an approved reconciliation back (reversal entry; the transaction returns to the open ones).
+  r.post('/api/bank/transactions/:id/undo', async ({req, user, params}) => undoRecon(pool, user, params.id, await readJson(req)));
   // Approve many ready proposals at once: each one in its own transaction, so one stale or invalid row does not block the rest.
   r.post('/api/bank/transactions/approve-many', async ({req, user}) => {
     requireCap(user, 'approve');

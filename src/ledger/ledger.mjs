@@ -1,6 +1,7 @@
 // Double-entry posting. Every posting passes server validation here and the
 // database's deferred balance trigger, period-lock trigger and immutability triggers.
 import {AppError} from '../db.mjs';
+import {currentVia} from '../lib/via.mjs';
 import {money, toUnits} from '../lib/money.mjs';
 
 export async function roleAccounts(db) {
@@ -48,9 +49,9 @@ export async function postEntry(db, {date, description, sourceType, sourceId = n
     const found = new Set(acc.rows.map((r) => r.code));
     throw new AppError(422, 'bad_account', `Nežinoma arba neaktyvi sąskaita: ${codes.filter((c) => !found.has(c)).join(', ')}`);
   }
-  const ins = await db.query(`INSERT INTO journal_entries(entry_date, description, source_type, source_id, idempotency_key, created_by, reverses_entry_id)
-    VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (idempotency_key) DO NOTHING RETURNING id`,
-  [date, description, sourceType, sourceId === null ? null : String(sourceId), idempotencyKey, userId, reversesEntryId]);
+  const ins = await db.query(`INSERT INTO journal_entries(entry_date, description, source_type, source_id, idempotency_key, created_by, reverses_entry_id, via)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (idempotency_key) DO NOTHING RETURNING id`,
+  [date, description, sourceType, sourceId === null ? null : String(sourceId), idempotencyKey, userId, reversesEntryId, currentVia()]);
   if (!ins.rows[0]) {
     const existing = await db.query('SELECT id FROM journal_entries WHERE idempotency_key=$1', [idempotencyKey]);
     return {id: existing.rows[0].id, duplicate: true};

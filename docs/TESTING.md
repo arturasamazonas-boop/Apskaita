@@ -7,6 +7,7 @@ All tests run against a real PostgreSQL 16 database. They drop and recreate the 
 | `npm run check` | `node --check` on all JS modules, `php -l` on the OpenCart extension |
 | `npm test` | 96 `node:test` tests across 24 files |
 | `npm run test:browser` | Chromium (Playwright) UI smoke test of the real UI and server |
+| `node test-browser/connector.mjs [dir]` | What the AI connector's work looks like in the program: the „AI jungtis“ mark in the journal and the audit log, and a bank reconciliation taken back with the „Atšaukti sudengimą“ button |
 | `node test-browser/rekvizitai.mjs [dir]` | Runs the "→ Apskaita" bookmarklet on a company page. Checks the review screen (filled fields, VIES stub), counterparty creation, and the paste dialog in the company settings. |
 | `node test-browser/statements.mjs [dir]` | Statement forms page: opens a form from the menu, shows the balance check, saves a hand-entered previous-period amount and downloads the PDF. Also checks the second-level menu by mouse, keyboard and on a phone, plus the cash flow and equity pages |
 | `node test-browser/fr0600.mjs [dir]` | FR0600 page: opens it from the menu, checks values in the form cells (E11 right-aligned in its boxes), types into field 32 and checks the recalculated 36, switches to Patikslinta, downloads .ffdata (checks fields) and PDF. Also checks the i.SAF register preview and the phone layout. |
@@ -199,5 +200,7 @@ See [FX.md](FX.md#tests).
 `41-accounts` covers accounts (`ACCOUNTS=true`): codes (hash only, expiry, attempts, limits, one use), the 365-day sliding session and CSRF, several companies with separate databases, isolation between people, invitations and roles, renaming, archiving and the environments that existed before.
 
 `42-mcp` covers the AI connector: OAuth (registration, approval, PKCE, one-time codes, token expiry, refresh rotation and reuse), the protocol, every tool, filing a statement into the company that owns the account and never into another, the one-time upload address, roles and ending a connection.
+
+`44-mcp-ledger` covers the connector's bookkeeping tools on a company that is not a VAT payer, through the connector alone: a draft is not approved while a line has no account, gets account 6312 and is approved once; the payment is reconciled with the invoice, the bank fee goes to 6314 and a 500 € contribution to D 2711 / K 3011; the trial balance and the journal show the entries; each of them is taken back (reversal entry, the invoice back to the inbox, annulment of a sales invoice). Also: several invoices per payment and part payments, the free journal entry (balanced, once per request_id), opening balances, the original attached to an existing document, the statement period (no false gap), the locked period, read-only and accountant roles, and the mark on everything the connector writes.
 
 `28-demo-environment` builds a year of demo data up to yesterday, so its figures move with the calendar; its profit bound is a range check, not an exact amount.

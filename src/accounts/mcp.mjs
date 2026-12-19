@@ -2,8 +2,10 @@
 //   * The assistant acts as the person who approved the connection (src/accounts/oauth.mjs): it sees that person's
 //     companies and has that person's role in each.
 //   * Every tool goes through the company application's own API – the same validation, permissions, locked periods
-//     and audit log as a click in the program. Nothing is posted to the ledger from here: statements are imported
-//     for reconciliation and invoices arrive as drafts for review.
+//     and audit log as a click in the program; what is written there is marked as made through the connector.
+//   * Filing tools (this file) bring documents in: statements are imported for reconciliation and invoices arrive
+//     as drafts. Bookkeeping tools (mcp-ledger.mjs) finish the work: accounts on a draft, approval, bank
+//     reconciliation, journal entries, trial balance, and taking each of these back.
 //   * A statement is filed by the IBAN it belongs to: the company is found among the person's companies, and a
 //     statement is never filed into a company that does not have that bank account.
 import crypto from 'node:crypto';
@@ -11,6 +13,8 @@ import {Readable} from 'node:stream';
 import {AppError} from '../db.mjs';
 import {SECURITY_HEADERS} from '../http.mjs';
 import {originOf} from './oauth.mjs';
+import {runVia, VIA_AI} from '../lib/via.mjs';
+import {LEDGER_TOOLS, ledgerTools} from './mcp-ledger.mjs';
 
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MAX_BODY = 6 * 1024 * 1024, MAX_RESULT_CHARS = 120000;
@@ -23,16 +27,28 @@ const UPLOAD_MINUTES = 15;
 const sha = (v) => crypto.createHash('sha256').update(v).digest('hex');
 
 class ToolError extends Error {}
-const fail = (message) => { throw new ToolError(message); };
+const fail = (message, status) => { const e = new ToolError(message); if (status) e.status = status; throw e; };
 
-const INSTRUCTIONS = `Apskaita – an accounting program for Lithuanian companies. The person may keep several companies; every tool works on one of them.
+const INSTRUCTIONS = `Apskaita – an accounting program for Lithuanian companies. The person may keep several companies; every tool works on one of them. Through this connector the bookkeeping can be done to the end: documents are filed, drafts are completed and approved, the bank is reconciled, journal entries are posted and checked.
+Filing
 - Start with list_companies: it gives each company's name, company code, VAT code and bank accounts (IBAN). Use them to decide which company a document belongs to; when it is not clear, ask the person – never guess.
 - When a document belongs to a company the person does not have yet, say so and ask whether to create it. Only after a clear yes call create_company, then file the document.
-- A bank statement: read it, then call import_bank_statement with the statement's own IBAN. The server finds the company by that IBAN and refuses a statement whose account is not registered in the company.
+- A bank statement: read it, then call import_bank_statement with the statement's own IBAN and its period. The server finds the company by that IBAN and refuses a statement whose account is not registered in the company.
 - When you hold the file itself and can run shell commands that reach this server's host, prefer request_file_upload: it gives a one-time address to send the original file to, and the program reads it with its own reader and keeps the original. Otherwise read the document yourself and use the tools below.
-- An invoice: call create_invoice_draft. It becomes a draft in the program's document inbox; the person reviews and approves it there. Nothing is posted to the ledger by this connector.
+- An invoice: call create_invoice_draft, then attach_file_to_document with the same document_id to keep the original with it (not request_file_upload – that would make a second inbox entry).
+Bookkeeping
+- These tools WRITE TO THE GENERAL LEDGER: approve_draft, post_journal_entry, reconcile_bank_transaction, and the three that take them back – undo_invoice_approval, reverse_journal_entry, undo_bank_reconciliation. All other tools read, file documents or change drafts, and post nothing.
+- A draft: get_draft shows its lines and the problems that block approval; choose accounts from list_accounts (never invent a code) with update_draft; then approve_draft. If problems are left, nothing is approved and they are listed.
+- A bank transaction: get_bank_transaction, then reconcile_bank_transaction – with a registered invoice (list_open_invoices), or straight to a ledger account when there is no document (bank fee, capital contribution, loan). Approve the invoice first, then reconcile its payment.
+- A free entry (opening balances, year-end, corrections): post_journal_entry. Money that passed through the bank is reconciled, not posted by hand – otherwise it is counted twice.
+- Check the result: trial_balance and list_journal_entries; the bank account's closing balance must equal the statement's.
+- The rules are the program's own: the person's role in the company, locked periods, balanced entries, duplicate checks. A refusal says why – report it, do not work around it.
+- Repeating a call is safe: nothing is posted twice (the answer says "already …").
+- Every entry made here is marked in the program's journal and audit log as made through the AI connector, on behalf of the person.
+General
 - Amounts are decimal strings with a dot ("1234.56"); dates are YYYY-MM-DD. Answer the person in Lithuanian unless they write in another language.
-- After a change, tell the person where to find it in the program (each result carries a link).`;
+- After a change, tell the person what changed and where to find it in the program (each result carries a link).`;
+
 
 const companyArg = {type: 'string', description: 'The company: its slug, name or company code from list_companies.'};
 const TOOLS = [
@@ -60,7 +76,8 @@ const TOOLS = [
 Give the statement in ONE of two ways:
 (a) content_text – the file's exact text when it is a text format (ISO 20022 camt.053 XML, SWIFT MT940, CSV) and small enough to pass whole;
 (b) transactions – the rows you read from the statement (a PDF, a picture, a long file), with opening_balance and closing_balance exactly as printed. Include every row of the period, bank fees too; the server checks opening + incoming − outgoing = closing and marks the statement when it does not add up.
-Rows already imported earlier are recognised and not added twice. The transactions then wait in the program's bank section for reconciliation; nothing is posted to the ledger.`,
+Give period_from and period_to as printed on the statement: gaps between statements are measured from them, not from the first and last row.
+Rows already imported earlier are recognised and not added twice. The transactions then wait for reconciliation (reconcile_bank_transaction); the import itself posts nothing to the ledger.`,
     inputSchema: {type: 'object', properties: {
       company: {...companyArg, description: 'Optional. When omitted the company is found by the IBAN.'},
       iban: {type: 'string', description: 'The IBAN of the account the statement is for (not a counterparty\'s).'},
@@ -76,7 +93,7 @@ Rows already imported earlier are recognised and not added twice. The transactio
       }, required: ['date', 'amount'], additionalProperties: false}},
       opening_balance: {type: 'string', description: 'Balance at the start of the period, as printed.'},
       closing_balance: {type: 'string', description: 'Balance at the end of the period, as printed.'},
-      period_from: {type: 'string', description: 'YYYY-MM-DD'}, period_to: {type: 'string', description: 'YYYY-MM-DD'},
+      period_from: {type: 'string', description: 'First day the statement covers, YYYY-MM-DD.'}, period_to: {type: 'string', description: 'Last day the statement covers, YYYY-MM-DD.'},
     }, required: ['iban'], additionalProperties: false},
     annotations: {readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false}},
   {name: 'request_file_upload', title: 'Originalaus failo įkėlimas',
@@ -96,7 +113,7 @@ Decide the company first (list_companies). For a statement give its IBAN when yo
       required: ['company'], additionalProperties: false}, annotations: {readOnlyHint: true, openWorldHint: false}},
   {name: 'create_invoice_draft', title: 'Sąskaitos juodraštis',
     description: `Creates a draft invoice in a company from what you read in a document: register "purchase" – a supplier's invoice the company received; "sales" – an invoice the company issues to a customer (its number is assigned by the program on approval).
-The draft appears in the program's document inbox for review; the person approves it there, and only then it is posted. The original file is not attached by this tool – tell the person to add it in the program when the original must be kept.
+The draft appears in the program's document inbox and posts nothing to the ledger; it is posted only when approved (approve_draft, or by the person in the program). The original file is not attached by this tool – attach it with attach_file_to_document.
 Before calling, make sure the company is the buyer (purchase) or the seller (sales) on the document: compare its company code or VAT code with list_companies.`,
     inputSchema: {type: 'object', properties: {
       company: companyArg, register: {type: 'string', enum: ['purchase', 'sales']},
@@ -121,6 +138,8 @@ Before calling, make sure the company is the buyer (purchase) or the seller (sal
     inputSchema: {type: 'object', properties: {company: companyArg, query: {type: 'string', minLength: 2}}, required: ['company', 'query'], additionalProperties: false},
     annotations: {readOnlyHint: true, openWorldHint: false}},
 ];
+
+const ALL_TOOLS = [...TOOLS, ...LEDGER_TOOLS];
 
 /** A request and a response for the company application, made here rather than received from the network. */
 function internalRequest(method, url, {json, files, fields} = {}) {
@@ -163,10 +182,11 @@ export function createMcp({pool, config, oauth, companiesOf, membership, appFor,
     req.headers['x-csrf-token'] = csrf;
     req.accountUser = {email: user.email, name: user.name, role: c.role, csrf};
     req.accountUsers = entry.users;
-    await entry.app.handle(req, res);
+    // Whatever the application writes inside this call (journal entries, audit log) is marked as made through the connector.
+    await runVia(VIA_AI, () => entry.app.handle(req, res));
     let data = null;
     try { data = JSON.parse(res.body().toString('utf8')); } catch { /* not JSON */ }
-    if (res.statusCode >= 400) fail(data?.error ? `${data.error}${data.issues?.length ? ' ' + data.issues.map((i) => i.message).slice(0, 5).join(' ') : ''}` : `Programa atsakė klaida ${res.statusCode}.`);
+    if (res.statusCode >= 400) fail(data?.error ? `${data.error}${data.issues?.length ? ' ' + data.issues.map((i) => i.message).slice(0, 5).join(' ') : ''}` : `Programa atsakė klaida ${res.statusCode}.`, res.statusCode);
     return {data, entry};
   }
 
@@ -244,7 +264,7 @@ export function createMcp({pool, config, oauth, companiesOf, membership, appFor,
     await audit(pool, user.id, 'mcp.bank_import', c.id, {statementId: String(r.statementId), rows: r.rows, new: r.new, via});
     return {company: c.slug, company_name: c.name, ...(account && {account: account.iban}), statement_id: String(r.statementId), rows: r.rows, new_transactions: r.new, already_known: r.duplicate, possible_duplicates_to_check: r.review,
       balance_check: r.balance.status === 'ok' ? 'ok' : r.balance.message, issues: (r.issues || []).filter((i) => i.level !== 'info').map((i) => i.message).slice(0, 20),
-      next: 'Operacijos laukia sudengimo programos skiltyje „Bankas“. Į didžiąją knygą dar nieko neįrašyta.', url: link};
+      next: 'Operacijos laukia sudengimo (reconcile_bank_transaction arba programos skiltis „Bankas“). Į didžiąją knygą dar nieko neįrašyta.', url: link};
   }
 
   const impl = {
@@ -333,6 +353,9 @@ export function createMcp({pool, config, oauth, companiesOf, membership, appFor,
       const body = {};
       if (a.opening_balance !== undefined && a.opening_balance !== '') body.opening = amount(a.opening_balance, 'Pradinis likutis');
       if (a.closing_balance !== undefined && a.closing_balance !== '') body.closing = amount(a.closing_balance, 'Galutinis likutis');
+      // The period as printed on the statement: gaps between statements are measured from it, not from the first row.
+      if (ISO_DATE.test(a.period_from || '')) body.periodFrom = a.period_from;
+      if (ISO_DATE.test(a.period_to || '')) body.periodTo = a.period_to;
       return fileStatement(user, c, row, account, file, body, origin, format);
     },
 
@@ -413,7 +436,7 @@ export function createMcp({pool, config, oauth, companiesOf, membership, appFor,
       return {company: c.slug, company_name: c.name, register, document_id: String(data.documentId), status: 'draft – waits for review in the program',
         totals: v.computed ? {net: v.computed.net, vat: v.computed.vat, gross: v.computed.gross} : undefined,
         problems_to_fix_in_review: (v.issues || []).filter((i) => i.level === 'error').map((i) => i.message).slice(0, 15),
-        next: 'Juodraštis laukia peržiūros „Dokumentų dėžutėje“. Į didžiąją knygą jis pateks tik patvirtinus programoje. Originalus failas neprisegtas.', url: `${origin}${c.url}#/deze/${data.documentId}`};
+        next: 'Juodraštis laukia „Dokumentų dėžutėje“. Į didžiąją knygą jis pateks tik patvirtinus (approve_draft arba programoje). Originalus failas neprisegtas – attach_file_to_document.', url: `${origin}${c.url}#/deze/${data.documentId}`};
     },
 
     async list_inbox(user, a, origin) {
@@ -429,6 +452,9 @@ export function createMcp({pool, config, oauth, companiesOf, membership, appFor,
       return {company: c.slug, query: data.q, results: (data.results || []).slice(0, 60).map((r) => ({...r, ...(r.link && {url: `${origin}${c.url}${r.link}`})}))};
     },
   };
+
+  const ledger = ledgerTools({pool, config, call, resolve, member, audit, fail, now, uploadMinutes: UPLOAD_MINUTES});
+  Object.assign(impl, ledger.impl);
 
   async function callTool(auth, name, args, origin) {
     const fn = Object.hasOwn(impl, name) ? impl[name] : null;
@@ -454,10 +480,10 @@ export function createMcp({pool, config, oauth, companiesOf, membership, appFor,
     switch (m.method) {
       case 'initialize': {
         const asked = m.params?.protocolVersion;
-        return reply({protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0], capabilities: {tools: {listChanged: false}}, serverInfo: {name: 'apskaita', title: 'Apskaita', version: '1.0.0'}, instructions: INSTRUCTIONS});
+        return reply({protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0], capabilities: {tools: {listChanged: false}}, serverInfo: {name: 'apskaita', title: 'Apskaita', version: '1.1.0'}, instructions: INSTRUCTIONS});
       }
       case 'ping': return reply({});
-      case 'tools/list': return reply({tools: TOOLS});
+      case 'tools/list': return reply({tools: ALL_TOOLS});
       case 'tools/call': return reply(await callTool(auth, m.params?.name, m.params?.arguments, origin));
       case 'resources/list': return reply({resources: []});
       case 'resources/templates/list': return reply({resourceTemplates: []});
@@ -519,6 +545,7 @@ export function createMcp({pool, config, oauth, companiesOf, membership, appFor,
       if (!c) return out(403, {error: 'Įmonė jums nebepasiekiama.'});
       const row = await member(user, c);
       const file = {name: u.file_name, buffer: Buffer.concat(chunks), mime: 'application/octet-stream'};
+      if (u.kind === 'attachment') return out(200, await ledger.attachUploaded(user, c, row, u.document_id, file, origin));
       if (u.kind === 'bank_statement') {
         const account = u.iban ? c.identity.bank_accounts.find((b) => normIban(b.iban) === u.iban) || (await identity(c, {fresh: true})).bank_accounts.find((b) => normIban(b.iban) === u.iban) : null;
         if (u.iban && !account) return out(409, {error: `Įmonėje „${c.name}“ banko sąskaita ${u.iban} nebeužregistruota.`});
@@ -528,7 +555,7 @@ export function createMcp({pool, config, oauth, companiesOf, membership, appFor,
       if (up.status === 'error') return out(422, {error: `Failas nepriimtas: ${up.message}`});
       await audit(pool, user.id, 'mcp.invoice_file', c.id, {documentId: String(up.documentId), duplicate: up.status === 'duplicate'});
       return out(200, {company: c.slug, company_name: c.name, document_id: String(up.documentId), ...(up.status === 'duplicate' ? {already_uploaded: true, message: up.message} : {status: 'received – the program is reading it'}),
-        next: 'Sąskaita skaitoma ir atsiras „Dokumentų dėžutėje“ peržiūrai (list_inbox parodys būseną). Į didžiąją knygą ji pateks tik patvirtinus programoje.', url: `${origin}${c.url}#/deze/${up.documentId}`});
+        next: 'Sąskaita skaitoma ir atsiras „Dokumentų dėžutėje“ (list_inbox parodys būseną). Į didžiąją knygą ji pateks tik patvirtinus (approve_draft arba programoje).', url: `${origin}${c.url}#/deze/${up.documentId}`});
     } catch (e) {
       if (e instanceof ToolError || e instanceof AppError) return out(422, {error: e.message});
       log.error?.('[mcp] upload failed:', e.stack || e.message);
@@ -536,5 +563,5 @@ export function createMcp({pool, config, oauth, companiesOf, membership, appFor,
     }
   }
 
-  return {handle, upload, tools: TOOLS};
+  return {handle, upload, tools: ALL_TOOLS};
 }

@@ -11,7 +11,7 @@ import {requireCap} from '../auth/auth.mjs';
 import {money, toUnits, fromUnits, divRound} from '../lib/money.mjs';
 import {contentHash} from '../invoices/engine.mjs';
 import {invoiceBalances} from '../ledger/balances.mjs';
-import {roleAccounts, postEntry} from '../ledger/ledger.mjs';
+import {roleAccounts, postEntry, reverseEntry, allowChange} from '../ledger/ledger.mjs';
 import {fold, normalizeName, normalizeIban, numberKey} from '../extraction/ids.mjs';
 import {rateFor, toEur} from '../fx/rates.mjs';
 
@@ -366,5 +366,37 @@ export async function applyAdvance(pool, user, allocationId, {invoiceId, amount}
       [adv.transaction_id, adv.id, p.id, invoiceId, b.counterparty_id, amt, entry.id, 'Avanso pritaikymas', user.id]);
     await audit(db, {userId: user.id, action: 'advance.apply', entityType: 'allocation', entityId: adv.id, details: {invoiceId, amount: amt, journalEntryId: entry.id}});
     return {journalEntryId: entry.id, remaining: money.sub(remaining, amt)};
+  });
+}
+
+/**
+ * Take an approved reconciliation back: the bank entry is reversed in the ledger (on the booking date), the
+ * transaction returns to the open ones with a fresh suggestion, and its invoices are unpaid again. The removed
+ * allocations are written to the audit log. An advance already applied to an invoice has to stay.
+ */
+export async function undoRecon(pool, user, txId, {reason} = {}) {
+  requireCap(user, 'approve');
+  reason = String(reason || '').trim().slice(0, 200);
+  if (reason.length < 5) throw new AppError(400, 'reason', 'Nurodykite, kodėl sudengimas atšaukiamas (bent 5 simboliai).');
+  return tx(pool, async (db) => {
+    const t = (await db.query('SELECT * FROM bank_transactions WHERE id=$1 FOR UPDATE', [txId])).rows[0];
+    if (!t) throw new AppError(404, 'not_found', 'Operacija nerasta.');
+    if (t.status !== 'approved') throw new AppError(409, 'not_reconciled', 'Operacija nesudengta – atšaukti nėra ko.');
+    const allocs = (await db.query('SELECT * FROM allocations WHERE transaction_id=$1 ORDER BY id FOR UPDATE', [t.id])).rows;
+    if (allocs.some((a) => a.source_allocation_id)) throw new AppError(409, 'advance_applied', 'Šios operacijos avansas jau pritaikytas sąskaitai – sudengimo atšaukti nebegalima. Skirtumą įforminkite koregavimo įrašu.');
+    const date = String(t.booking_date instanceof Date ? t.booking_date.toISOString() : t.booking_date).slice(0, 10);
+    const company = (await db.query('SELECT locked_through FROM company_settings WHERE id=1')).rows[0];
+    const locked = company.locked_through ? String(company.locked_through instanceof Date ? company.locked_through.toISOString() : company.locked_through).slice(0, 10) : null;
+    if (locked && date <= locked) throw new AppError(409, 'period_locked', `Operacijos data patenka į užrakintą laikotarpį (iki ${locked}).`);
+    const entryIds = [...new Set(allocs.map((a) => String(a.journal_entry_id)))];
+    const reversals = [];
+    for (const id of entryIds) reversals.push((await reverseEntry(db, {entryId: id, date, reason: `banko operacijos #${t.id} sudengimas – ${reason}`.slice(0, 250), userId: user.id})).id);
+    await allowChange(db);
+    await db.query('DELETE FROM allocations WHERE transaction_id=$1', [t.id]);
+    await db.query(`UPDATE bank_transactions SET status='unmatched', eur_amount=NULL, fx_rate=NULL WHERE id=$1`, [t.id]);
+    const row = await proposeForTransaction(db, {...t, status: 'unmatched'}, {userId: user.id});
+    await audit(db, {userId: user.id, action: 'recon.undo', entityType: 'bank_transaction', entityId: t.id, details: {reason, entries: entryIds, reversals,
+      removed: allocs.map((a) => ({kind: a.kind, invoiceId: a.invoice_id, accountCode: a.account_code, amount: a.amount, note: a.note, journalEntryId: a.journal_entry_id}))}});
+    return {ok: true, reversedEntries: entryIds, reversalEntries: reversals.map(String), proposalId: row.id};
   });
 }

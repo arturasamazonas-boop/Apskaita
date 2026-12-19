@@ -117,7 +117,7 @@ async function auditLog(body, state) {
   const load = async () => {
     const d = await get(`/api/audit?${new URLSearchParams({limit: st.limit, offset: st.offset, entityType: st.entityType})}`);
     st.count = d.items.length; st.hasMore = d.hasMore;
-    clear(box, table([{label: 'Laikas', render: (a) => dateTime(a.at)}, {label: 'Naudotojas', render: (a) => a.user_name || a.actor}, {label: 'Veiksmas', key: 'action'}, {label: 'Objektas', render: (a) => `${a.entity_type} ${a.entity_id || ''}`}, {label: 'Detalės', render: (a) => h('code', {class: 'clip'}, JSON.stringify(a.details))}], d.items), pager(st, load));
+    clear(box, table([{label: 'Laikas', render: (a) => dateTime(a.at)}, {label: 'Naudotojas', render: (a) => (a.actor === 'ai_connector' ? `AI jungtis (${a.user_name || a.user_email || '—'})` : a.user_name || a.actor)}, {label: 'Veiksmas', key: 'action'}, {label: 'Objektas', render: (a) => `${a.entity_type} ${a.entity_id || ''}`}, {label: 'Detalės', render: (a) => h('code', {class: 'clip'}, JSON.stringify(a.details))}], d.items), pager(st, load));
   };
   const t = select([['', 'Visi'], ['document', 'Dokumentai'], ['proposal', 'Pasiūlymai'], ['bank_transaction', 'Banko operacijos'], ['bank_statement', 'Išrašai'], ['rule', 'Taisyklės'], ['user', 'Naudotojai'], ['company', 'Įmonė'], ['store', 'Parduotuvės'], ['journal_entry', 'Įrašai']], '', {onchange: () => { st.entityType = t.value; st.offset = 0; load(); }});
   clear(body, h('h2', null, 'Audito žurnalas'), h('p', {class: 'hint'}, 'Žurnalas tik papildomas – įrašų keisti ar trinti negalima.'), field('Objektų tipas', t), box);
