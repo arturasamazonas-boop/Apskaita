@@ -186,7 +186,8 @@ try {
       for (const key of ['lender', 'borrower', 'contractNo', 'contractDate', 'rate', 'currency', 'maturity']) assert.ok(await page.locator(`[data-field=${key}] .star`).isVisible(), key);
       assert.equal(await page.locator('[data-field=asOf] .star').isVisible(), false);
       assert.equal(await page.locator('[data-field=rate].from-doc').count(), 1);
-      assert.equal(await page.locator('.event').first().locator('.star').count(), 2, 'the amount and the payout date');
+      assert.equal(await page.locator('.event').first().locator('.star').count(), 1, 'the amount only: the payout date is copied from the agreement\'s date, not read from it');
+      assert.equal(await page.locator('.event').first().locator('input.read').count(), 1);
       assert.equal(await page.locator('.quote').count(), 0, 'no passages under the fields');
       // The passages are in one folded list.
       const quotes = page.locator('details.quotes');
@@ -200,7 +201,7 @@ try {
       await page.getByText('Data paimta iš sutarties datos').waitFor();
       assert.ok(await page.locator('.tile').count() > 0);
       await page.locator('.event').first().getByLabel('Data').fill('2026-03-10');
-      assert.equal(await page.locator('.event').first().locator('.star').count(), 1, 'the corrected date is no longer marked');
+      assert.equal(await page.locator('.event').first().locator('.star').count(), 1);
       assert.equal(await page.getByText('Data paimta iš sutarties datos').isVisible(), false);
       await page.getByLabel('Skaičiuoti iki (imtinai)').fill('2026-12-31');
       assert.equal(norm(await tileOf(page, 'Priskaičiuota palūkanų')), '2 644,52 EUR');
