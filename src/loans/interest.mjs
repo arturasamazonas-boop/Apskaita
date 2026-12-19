@@ -5,7 +5,7 @@
 //  - the calculation runs to `asOf`, which is likewise included only when `includeLastDay` is set;
 //  - a rate change applies from its date.
 // Amounts are exact: each period's interest is kept in 1/10 000 cent and only the total is rounded to cents.
-import {AppError} from '../db.mjs';
+import {AppError} from '../lib/errors.mjs';
 import {toUnits, fromUnits, divRound} from '../lib/money.mjs';
 
 export const BASES = {

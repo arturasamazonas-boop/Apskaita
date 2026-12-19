@@ -145,6 +145,9 @@ export function parseLoanContract(text, company = {}) {
   };
   const lender = party(/paskolos\s+(?:davėj|teikėj)[a-ząčęėįšųūž]*|paskolintoj[a-ząčęėįšųūž]*|\blender\b|kreditori[a-ząčęėįšųūž]*/i);
   const borrower = party(/paskolos\s+gavėj[a-ząčęėįšųūž]*|\bborrower\b|skolinink[a-ząčęėįšųūž]*/i);
+  // Both parties as written, whoever is asking (the public calculator has no company of its own).
+  if (lender) { fields.lender = {name: lender.name, code: lender.code}; evidence.lender = snippet(t, lender.at); }
+  if (borrower) { fields.borrower = {name: borrower.name, code: borrower.code}; evidence.borrower = snippet(t, borrower.at); }
   const code = String(company.company_code || '').trim(), name = String(company.name || '').replace(/^(UAB|AB|MB)\s*/i, '').replace(/[„“"”]/g, '').trim().toLowerCase();
   const ours = (p) => !!p && ((code && p.code === code) || (name.length > 2 && p.plain.replace(/[„“"”]/g, '') === name));
   const take = (dir, mine, other) => { fields.direction = dir; fields.counterpartyName = other?.name || null; fields.counterpartyCode = other?.code || null; evidence.direction = snippet(t, mine.at); };

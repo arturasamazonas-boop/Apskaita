@@ -66,6 +66,7 @@ test('reading a loan agreement: amount, annual rate (not the penalty rate), basi
 3. Paskola turi būti grąžinta ne vėliau kaip iki 2027-03-31.
 4. Pavėlavus mokėti, skaičiuojami 0,05 % delspinigiai už kiekvieną dieną.`, co);
   assert.deepEqual(lt.fields, {principal: '25000.00', currency: 'EUR', rate: '6.5', basis: 'act360', contractDate: '2026-03-15', maturityDate: '2027-03-31', contractNo: 'P-2026/07',
+    lender: {name: 'UAB „Finansų partneris“', code: '304111222'}, borrower: {name: 'UAB „Pavyzdinė prekyba“', code: '305555555'},
     direction: 'received', counterpartyName: 'UAB „Finansų partneris“', counterpartyCode: '304111222'});
   assert.match(lt.evidence.rate, /6,5 % metinės palūkanos/);
   const lent = parseLoanContract(`Paskolos sutartis\n2026-05-02\nPaskolos davėjas: ${COMPANY.name}, kodas ${COMPANY.company_code}\nPaskolos gavėjas: MB „Statybų ratas“, kodas 305999888\nPaskolos suma – 8.000 Eur. Palūkanos – 4 proc. per metus (365 dienų metai). Grąžinimo terminas 2026.12.31.`, co);

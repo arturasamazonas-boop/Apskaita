@@ -7,6 +7,7 @@ import {createEnvironments} from './tenants.mjs';
 import {createAccounts} from './accounts/accounts.mjs';
 import {startScheduler} from './scheduler.mjs';
 import {bootstrapAdmin} from './bootstrap.mjs';
+import {handlePalukanos} from './tools/palukanos.mjs';
 
 const config = loadConfig();
 // The main app at "/" plus the test environments (TENANTS, e.g. /ieva and /sonata), each with its own database.
@@ -15,9 +16,11 @@ const config = loadConfig();
 const envs = config.accounts
   ? await createAccounts(config).then((a) => ({handle: a.handle, tenants: [], all: () => [], close: () => a.close(), accounts: a}))
   : await createEnvironments(config, {onApp: async (a) => { await bootstrapAdmin(a.pool); }});
+// The public interest calculator (/palukanos) is apart from the program: no sign-in, no database, nothing received.
+const handle = (req, res) => handlePalukanos(req, res).then((done) => done || envs.handle(req, res)).catch((e) => { console.error(e); if (!res.headersSent) { res.writeHead(500); res.end(); } });
 const server = config.tlsCert && config.tlsKey
-  ? https.createServer({cert: fs.readFileSync(config.tlsCert), key: fs.readFileSync(config.tlsKey)}, envs.handle)
-  : http.createServer(envs.handle);
+  ? https.createServer({cert: fs.readFileSync(config.tlsCert), key: fs.readFileSync(config.tlsKey)}, handle)
+  : http.createServer(handle);
 server.requestTimeout = 120000;
 server.listen(config.port, config.host, () => console.log(`Apskaita: ${config.tlsCert ? 'https' : 'http'}://${config.host}:${config.port}${envs.tenants.length ? ` (+ ${envs.tenants.map((t) => `/${t.name}/`).join(', ')})` : ''}`));
 if (config.runWorkerInProcess) {

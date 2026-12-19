@@ -331,3 +331,4 @@ select.co-switch option { color: #1d2733; background: #fff; font-weight: 400; }
 .login-demo:not(:empty) { display: grid; gap: .4rem; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border); text-align: center; color: var(--muted); }
 .oauth-list { margin: .25rem 0 .75rem 1.1rem; padding: 0; } .oauth-list li { margin: .2rem 0; }
 .login-card .btn-block + .btn-block { margin-top: .5rem; }
+.login-tools { margin: 1rem 0 0; padding-top: .9rem; border-top: 1px solid var(--border); text-align: center; font-size: .88rem; color: var(--muted); }

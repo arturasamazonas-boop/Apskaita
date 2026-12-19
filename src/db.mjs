@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import pg from 'pg';
 import {ROOT} from './config.mjs';
+import {AppError} from './lib/errors.mjs';
 
 // NUMERIC and DATE stay strings: no float conversion, no timezone shifts.
 pg.types.setTypeParser(1700, (v) => v);
@@ -34,12 +35,7 @@ export async function tx(pool, fn, {retries = 3} = {}) {
   }
 }
 
-export class AppError extends Error {
-  constructor(status, code, message, details) {
-    super(message);
-    this.status = status; this.code = code; this.details = details;
-  }
-}
+export {AppError};
 
 export function translateDbError(e) {
   if (e instanceof AppError) return e;
