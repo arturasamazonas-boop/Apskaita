@@ -112,12 +112,12 @@ test('the tools: ten filing tools as before, then the bookkeeping tools; those t
   const list = (await rpc(token, 'tools/list')).body.result.tools;
   assert.deepEqual(list.map((t) => t.name), ['list_companies', 'create_company', 'company_overview', 'import_bank_statement', 'request_file_upload', 'add_bank_account', 'list_bank_transactions', 'create_invoice_draft', 'list_inbox', 'search',
     'list_accounts', 'get_draft', 'update_draft', 'delete_draft', 'approve_draft', 'undo_invoice_approval', 'post_journal_entry', 'reverse_journal_entry', 'list_open_invoices', 'get_bank_transaction', 'reconcile_bank_transaction', 'undo_bank_reconciliation',
-    'attach_file_to_document', 'list_journal_entries', 'trial_balance']);
+    'attach_file_to_document', 'list_advances', 'apply_advance', 'year_end_status', 'close_year', 'list_journal_entries', 'trial_balance']);
   const writes = list.filter((t) => t.description.includes('WRITES TO THE LEDGER')).map((t) => t.name);
-  assert.deepEqual(writes, ['approve_draft', 'undo_invoice_approval', 'post_journal_entry', 'reverse_journal_entry', 'reconcile_bank_transaction', 'undo_bank_reconciliation']);
+  assert.deepEqual(writes, ['approve_draft', 'undo_invoice_approval', 'post_journal_entry', 'reverse_journal_entry', 'reconcile_bank_transaction', 'undo_bank_reconciliation', 'apply_advance', 'close_year']);
   for (const t of list) { assert.equal(t.inputSchema.type, 'object'); assert.ok(t.description.length > 40, t.name); assert.equal(typeof t.annotations.readOnlyHint, 'boolean'); if (writes.includes(t.name)) assert.equal(t.annotations.readOnlyHint, false); }
   const init = await rpc(token, 'initialize', {protocolVersion: '2025-06-18', capabilities: {}, clientInfo: {name: 'test', version: '1'}});
-  assert.match(init.body.result.instructions, /WRITE TO THE GENERAL LEDGER: approve_draft, post_journal_entry, reconcile_bank_transaction/);
+  assert.match(init.body.result.instructions, /WRITE TO THE GENERAL LEDGER: approve_draft, post_journal_entry, reconcile_bank_transaction, apply_advance, close_year/);
   assert.doesNotMatch(init.body.result.instructions, /Nothing is posted to the ledger by this connector/);
 });
 
@@ -454,4 +454,73 @@ test('several invoices with one payment, one invoice with several payments, and 
   const open = (await tool(token, 'list_bank_transactions', {company: C})).transactions.reduce((x, t) => x + Number(t.amount), 0);
   const bank = (await tool(token, 'trial_balance', {company: C, from: '2024-12-01', to: '2025-12-31'})).accounts.find((r) => r.code === '2711');
   assert.equal(Math.round((Number(bank.closing) + open) * 100), Math.round((445.5 + 1000) * 100), 'ledger + still open = statement closing (+ the opening entry posted by hand)');
+});
+
+test('an advance received is applied to the invoice issued later – once', async () => {
+  // The 80 € received in May was registered as an advance from UAB Pirkėjas (previous test).
+  const list = await tool(token, 'list_advances', {company: C});
+  assert.deepEqual(list.advances.map((x) => [x.counterparty, x.direction, x.amount, x.left]), [['UAB Pirkėjas', 'received by the company', '80.00', '80.00']]);
+  const advId = list.advances[0].advance_id;
+  const s = await tool(token, 'create_invoice_draft', {company: C, register: 'sales', counterparty: {name: 'UAB Pirkėjas', company_code: '300000005'}, issue_date: '2025-06-02', lines: [{description: 'Konsultacijos', unit_price: '50.00'}]});
+  let d = await tool(token, 'get_draft', {company: C, document_id: s.document_id});
+  if (!d.ready_to_approve) d = await tool(token, 'update_draft', {company: C, document_id: s.document_id, set_account_for_all_lines: (await tool(token, 'list_accounts', {company: C, type: 'revenue'})).accounts[0].code});
+  const sale = await tool(token, 'approve_draft', {company: C, document_id: s.document_id});
+  assert.equal(sale.approved, true, JSON.stringify(sale));
+  assert.match((await tool(token, 'apply_advance', {company: C, advance_id: advId, invoice_id: sale.invoice_id, amount: '60.00'})).error, /neviršyti/);
+  const n = (await journal()).length;
+  const ap = await tool(token, 'apply_advance', {company: C, advance_id: advId, invoice_id: sale.invoice_id});
+  assert.equal(ap.applied, true, JSON.stringify(ap)); assert.equal(ap.advance_left, '30.00'); assert.equal(ap.invoice_unpaid, '0.00'); assert.match(ap.url, /#\/bankas\/avansai$/);
+  const again = await tool(token, 'apply_advance', {company: C, advance_id: advId, invoice_id: sale.invoice_id});
+  assert.equal(again.already_applied, true);
+  const j = await journal();
+  assert.equal(j.length, n + 1, 'applied twice – posted once'); assert.equal(j[0].via, 'ai_connector');
+  assert.deepEqual((await tool(token, 'list_advances', {company: C})).advances.map((x) => x.left), ['30.00']);
+  assert.deepEqual((await tool(token, 'list_open_invoices', {company: C, register: 'sales'})).invoices, []);
+  // A purchase invoice cannot take an advance that was received.
+  const pur = await tool(token, 'create_invoice_draft', {company: C, register: 'purchase', counterparty: {name: 'UAB Tiekimas', company_code: '300000002'}, number: 'TK-020', issue_date: '2025-06-03', lines: [{description: 'Projektas QX-19', unit_price: '5.00'}]});
+  await tool(token, 'update_draft', {company: C, document_id: pur.document_id, set_account_for_all_lines: '6312'});
+  const bought = await tool(token, 'approve_draft', {company: C, document_id: pur.document_id});
+  assert.match((await tool(token, 'apply_advance', {company: C, advance_id: advId, invoice_id: bought.invoice_id})).error, /kryptis/);
+  const viewer = browser(); await viewer.signIn('ziuretoja@test.lt');
+  const vt = (await connect(viewer)).tokens.access_token;
+  assert.equal((await tool(vt, 'list_advances', {company: C})).advances.length, 1);
+  assert.match((await tool(vt, 'apply_advance', {company: C, advance_id: advId, invoice_id: bought.invoice_id})).error, /peržiūros teises/);
+});
+
+test('the year is closed the program\'s own way: closing entry, result to retained earnings, each once, and taken back by a reversal', async () => {
+  const before = await tool(token, 'year_end_status', {company: C, year: 2025});
+  assert.equal(before.closed, false); assert.ok(before.income_and_expense_accounts_open >= 2); assert.equal(before.result_transferred, false);
+  const result = before.result;
+  assert.ok(before.open_accounts.some((x) => x.code === '6312'));
+  assert.match((await tool(token, 'close_year', {company: C, year: 2025, step: 'transfer'})).error, /Pirmiausia uždarykite/);
+  assert.match((await tool(token, 'close_year', {company: C, year: 1999, step: 'close'})).error, /metus/);
+  const n = (await journal()).length;
+  const closed = await tool(token, 'close_year', {company: C, year: 2025, step: 'close'});
+  assert.equal(closed.done, true, JSON.stringify(closed)); assert.equal(closed.closed, true); assert.equal(closed.income_and_expense_accounts_open, 0); assert.match(closed.url, /#\/metu-uzdarymas$/);
+  assert.equal(closed.left_in_current_result_account, result);
+  assert.equal((await tool(token, 'close_year', {company: C, year: 2025, step: 'close'})).already_done, true);
+  const moved = await tool(token, 'close_year', {company: C, year: 2025, step: 'transfer'});
+  assert.equal(moved.done, true, JSON.stringify(moved)); assert.equal(moved.result_transferred, true); assert.equal(moved.left_in_current_result_account, '0.00');
+  assert.equal((await tool(token, 'close_year', {company: C, year: 2025, step: 'transfer'})).already_done, true);
+  const j = await journal();
+  assert.equal(j.length, n + 2);
+  assert.deepEqual(j.slice(0, 2).map((e) => [e.source_type, String(e.entry_date).slice(0, 10), e.via]), [['year_transfer', '2026-01-01', 'ai_connector'], ['year_close', '2025-12-31', 'ai_connector']]);
+  // The program itself now holds the year closed: classes 5 and 6 are at zero at the year's end.
+  const tb = await tool(token, 'trial_balance', {company: C, from: '2025-01-01', to: '2025-12-31'});
+  assert.equal(tb.balanced, true);
+  assert.ok(tb.accounts.filter((r) => /^[56]/.test(r.code)).every((r) => Number(r.closing) === 0));
+  // A document registered late in the closed year is picked up by closing again.
+  const late = await tool(token, 'post_journal_entry', {company: C, date: '2025-12-30', description: 'Vėlesnis sąnaudų įrašas', lines: [{account: '6312', debit: '10.00'}, {account: PAY, credit: '10.00'}]});
+  assert.equal(late.posted, true, JSON.stringify(late));
+  assert.equal((await tool(token, 'year_end_status', {company: C, year: 2025})).income_and_expense_accounts_open, 1);
+  assert.equal((await tool(token, 'close_year', {company: C, year: 2025, step: 'close'})).done, true);
+  const supp = await tool(token, 'close_year', {company: C, year: 2025, step: 'transfer'});
+  assert.equal(supp.done, true); assert.match(supp.changed, /papildomas perkėlimas/);
+  // Taken back with a reversal: the year is open again.
+  const back = await tool(token, 'reverse_journal_entry', {company: C, entry_id: supp.journal_entry_id, reason: 'Ataskaitos dar nepatvirtintos'});
+  assert.equal(back.reversed, true, JSON.stringify(back));
+  const open = await tool(token, 'year_end_status', {company: C, year: 2025});
+  assert.equal(open.result_transferred, false); assert.equal(open.left_in_current_result_account, '-10.00', 'what the reversed transfer had moved is back');
+  // … and can be transferred again.
+  assert.equal((await tool(token, 'close_year', {company: C, year: 2025, step: 'transfer'})).done, true);
 });

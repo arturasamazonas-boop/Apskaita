@@ -141,7 +141,7 @@ try {
     await page.getByText(/Biuro tiekimas/).first().waitFor();
     await page.goto(t.base + '/#/ataskaitos/pelnas');
     await page.getByRole('button', {name: 'Rodyti'}).click();
-    await page.getByText(/Pajamos/).first().waitFor();
+    await page.locator('text=/Pajamos/ >> visible=true').first().waitFor();
     await page.goto(t.base + '/#/ataskaitos/pvm-pirkimai');
     await page.getByRole('button', {name: 'Rodyti'}).click();
     await page.getByText(/Sutikrinta su didžiąja knyga/).waitFor();

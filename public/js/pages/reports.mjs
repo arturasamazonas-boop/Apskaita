@@ -1,6 +1,6 @@
 // Ataskaitos: financial statements from the ledger, registers, aging, sales, drill-down, CSV/XLSX export, i.SAF, journal.
 import {isafView} from '../lib/isaf-view.mjs';
-import {h, clear, get, post, put, del, confirmDialog, api, pageHeader, section, table, money, date, dateTime, guard, select, input, field, can, modal, toast, yearStart, monthStart, today, debounce, promptDialog, tip} from '../core.mjs';
+import {h, clear, get, post, put, del, confirmDialog, api, pageHeader, section, table, money, date, dateTime, guard, select, input, field, can, modal, toast, yearStart, monthStart, today, debounce, promptDialog, tip, tipHere} from '../core.mjs';
 
 const REPORTS = [
   ['pelnas', 'profit-loss', 'Pelnas (nuostoliai) pagal sąskaitas', 'period'], ['balansas', 'balance-sheet', 'Balansas pagal sąskaitas', 'asOf'], ['bandomasis', 'trial-balance', 'Bandomasis balansas', 'period'],
@@ -50,7 +50,7 @@ async function reportView(body, [key, name, title, mode], rest, state) {
       return type === 'money' ? money(v) : type === 'date' ? date(v) : v ?? '';
     }}));
     const onRow = drill?.to === 'invoice' ? (row) => { location.hash = `#/${['vat-sales', 'receivables', 'sales'].includes(name) ? 'pardavimai' : 'pirkimai'}/s/${row.id}`; } : null;
-    clear(out, h('p', {class: 'definition'}, r.definition),
+    clear(out, r.definition ? h('p', {class: 'definition hint'}, tipHere(r.definition), ' Kaip sudaryta ataskaita') : null,
       r.incomplete ? h('div', {class: 'banner banner-warn', role: 'alert'}, r.incomplete.reason) : null,
       r.reconciliation ? h('p', {class: r.reconciliation.ok ? 'banner' : 'banner banner-warn'}, r.reconciliation.ok ? `✓ Sutikrinta su didžiąja knyga (${money(r.reconciliation.ledger)}). ` : `✗ Nesutampa su didžiąja knyga: registre ${money(r.reconciliation.register)}, knygoje ${money(r.reconciliation.ledger)}. `, r.reconciliation.note) : null,
       r.balanced === false ? h('div', {class: 'banner banner-warn'}, 'Dėmesio: ataskaita nesubalansuota.') : null,
