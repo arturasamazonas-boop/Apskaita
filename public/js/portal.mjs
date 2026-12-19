@@ -21,7 +21,8 @@ function emailView(message = '', value = '') {
     catch (x) { if (x.body?.code === 'too_soon') return codeView(email.value.trim(), {minutes: 10, resendIn: x.body.wait || 60}); err.textContent = x.message; btn.disabled = false; }
   }}, h('h1', null, 'Apskaita'),
   h('p', {class: 'muted'}, 'Prisijunkite arba užsiregistruokite savo el. paštu. Atsiųsime 6 skaitmenų kodą – slaptažodžio nereikia.'),
-  field('El. paštas', email), err, btn, demoLink)));
+  field('El. paštas', email), err, btn, demoLink,
+    h('p', {class: 'login-tools'}, h('a', {href: '/palukanos'}, 'Palūkanų skaičiuoklė'), ' – nemokama, be prisijungimo; sutartis lieka jūsų naršyklėje.'))));
   email.focus();
   get('/api/account/demo').then((r) => { if (r.demo) clear(demoLink, h('span', null, 'Norite tik apsižvalgyti?'), h('a', {class: 'btn btn-block', href: r.demo.url}, 'Atidaryti demonstracinę įmonę'), h('span', {class: 'hint'}, 'Be prisijungimo. Duomenys bendri visiems lankytojams.')); }).catch(() => {});
 }

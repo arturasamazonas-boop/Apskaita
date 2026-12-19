@@ -18,6 +18,8 @@ Menu: **Finansai → Palūkanos** (`#/palukanos`).
   1 January), or 30E/360.
 - Each period's interest is kept to 1/10 000 cent. Only the total is rounded to cents (ROUND_HALF_UP).
 
+The same reading rules, calculation and Excel report are offered to anyone, without signing in, at `/palukanos` – there they run in the visitor's browser and the agreement is not sent anywhere ([PALUKANOS.md](PALUKANOS.md)).
+
 ## Reading the agreement
 
 Drag the agreement (PDF, DOCX, JPG/PNG) onto the drop area on the Palūkanos page, or click the area to choose the file. The file is stored in the document
