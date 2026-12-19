@@ -39,6 +39,9 @@ try {
   assert.equal(await val('Sutarties Nr.'), 'P-2026/07');
   assert.equal(await page.$eval('select >> nth=0', (s) => s.value), 'received');
   assert.match(await page.textContent('body'), /Sutartyje: „…[^"]*6 % metinės palūkanos/);
+  // The terms read from the agreement are marked with a ★ (the quote is in its pop-up), not with text under the field.
+  assert.ok(await page.locator('.field.from-doc .star').count() >= 3);
+  assert.equal(await page.locator('small.evidence').count(), 0);
   if (out) await page.screenshot({path: `${out}/loan-review.png`, fullPage: true});
   await page.fill('#' + await page.$eval('label:text-is("Pinigų gavimo diena")', (l) => l.htmlFor), '2026-03-20');
   await page.click('button:text("Išsaugoti paskolą")');

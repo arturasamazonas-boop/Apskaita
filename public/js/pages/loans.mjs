@@ -1,6 +1,6 @@
 // Palūkanos: loan agreements with interest calculated to a chosen date, from the day the money arrived.
 // Terms come from an uploaded / stored agreement (read automatically, confirmed by the user) or are typed in.
-import {h, clear, get, post, put, del, upload, pageHeader, section, table, money, date, guard, select, input, field, can, today, toast, showError, confirmDialog, modal, promptDialog, api, tip} from '../core.mjs';
+import {h, clear, get, post, put, del, upload, pageHeader, section, table, money, date, guard, select, input, field, can, today, toast, showError, confirmDialog, modal, promptDialog, api, tip, more, fold, star} from '../core.mjs';
 
 const DIR = {received: 'Gauta paskola', granted: 'Suteikta paskola'};
 const EVENT = {disbursement: 'Išmokėta (pinigai gauti)', repayment: 'Grąžinta paskolos dalis', rate_change: 'Palūkanų normos pakeitimas', interest_payment: 'Sumokėtos palūkanos'};
@@ -147,8 +147,14 @@ async function form(main, state) {
     disb_date: input({type: 'date', value: x.disbursementDate || ''}), disb_amount: input({inputmode: 'decimal', value: x.principal ? money(x.principal) : ''}),
   };
   let bankTx = null;
-  const ev = (k) => (d.evidence?.[k] ? h('small', {class: 'evidence', title: d.evidence[k]}, `Sutartyje: „…${d.evidence[k]}…“`) : null);
-  const fld = (label, el, k, hint) => h('div', null, field(label, el, hint), ev(k));
+  // ★ beside a value read from the agreement: the pop-up quotes the place; typing over it removes the mark.
+  const fld = (label, el, k, hint) => {
+    const w = field(label, el, hint);
+    if (!d.evidence?.[k]) return w;
+    w.classList.add('from-doc'); w.querySelector('label').after(star(`Sutartyje: „…${d.evidence[k]}…“`));
+    for (const evName of ['input', 'change']) el.addEventListener(evName, () => { w.classList.remove('from-doc'); w.querySelector('.star')?.remove(); });
+    return w;
+  };
   const matches = (d.bankMatches || []).map((t) => h('label', {class: 'check'}, h('input', {type: 'radio', name: 'bankmatch', onchange: () => { bankTx = t.id; f.disb_date.value = t.booking_date; f.disb_amount.value = money(Math.abs(Number(t.amount))); }}),
     ` ${t.booking_date} · ${money(Math.abs(Number(t.amount)))} ${t.currency} · ${t.counterparty_name || ''} · ${t.reference || ''} (${t.account_name})`));
   const save = (e) => guard(async () => {
@@ -163,18 +169,19 @@ async function form(main, state) {
     location.hash = `#/palukanos/${l.id}`;
   });
   clear(main, pageHeader(d.documentId ? 'Paskolos sutarties sąlygos' : 'Nauja paskola', h('a', {class: 'btn', href: '#/palukanos'}, '← Palūkanos')),
-    d.documentId ? h('p', {class: 'banner'}, 'Sąlygos perskaitytos iš sutarties ', h('a', {href: `#/dokumentai/${d.documentId}`}, d.documentTitle || `#${d.documentId}`), '. Patikrinkite ir patvirtinkite – niekas neišsaugota, kol nepaspausite „Išsaugoti“.') : null,
+    d.documentId ? h('p', {class: 'banner'}, 'Sąlygos perskaitytos iš sutarties ', h('a', {href: `#/dokumentai/${d.documentId}`}, d.documentTitle || `#${d.documentId}`), '. ★ – reikšmė iš sutarties; patikrinkite ir išsaugokite.') : null,
     d.warnings?.length ? h('ul', {class: 'issue issue-warning'}, d.warnings.map((w) => h('li', null, w))) : null,
     h('form', {onsubmit: save},
-      section('Sutartis', h('div', {class: 'form-grid'}, fld('Tipas', f.direction, 'direction'), field('Kita šalis', f.counterparty_name), field('Kitos šalies įmonės kodas', f.counterparty_code),
-        fld('Sutarties Nr.', f.contract_no, 'contractNo'), fld('Sutarties data', f.contract_date, 'contractDate'), fld('Grąžinti iki', f.maturity_date, 'maturityDate'))),
+      section('Sutartis', h('div', {class: 'form-grid'}, fld('Tipas', f.direction, 'direction'), field('Kita šalis', f.counterparty_name),
+        fld('Sutarties Nr.', f.contract_no, 'contractNo'), fld('Sutarties data', f.contract_date, 'contractDate'), fld('Grąžinti iki', f.maturity_date, 'maturityDate')),
+        more(h('div', {class: 'form-grid'}, field('Kitos šalies įmonės kodas', f.counterparty_code)))),
       section('Suma ir palūkanos', h('div', {class: 'form-grid'}, fld('Paskolos suma', f.principal, 'principal'), field('Valiuta', f.currency), fld('Palūkanos, % per metus', f.annual_rate, 'rate'),
-        h('label', {class: 'check'}, f.rate_variable, ' Kintamos (bazinė norma + marža)'), fld('Dienų skaičiavimo bazė', f.basis, 'basis'), h('label', {class: 'check'}, f.include_last_day, ` Pagal nutylėjimą ${lastDayLabel.toLowerCase()}`))),
+        h('label', {class: 'check'}, f.rate_variable, ' Kintamos (bazinė norma + marža)')),
+        h('details', {class: 'more', open: !!d.evidence?.basis}, h('summary', null, 'Daugiau laukų'), h('div', {class: 'form-grid'}, fld('Dienų skaičiavimo bazė', f.basis, 'basis'), h('label', {class: 'check'}, f.include_last_day, ` Pagal nutylėjimą ${lastDayLabel.toLowerCase()}`)))),
       section('Pinigų gavimas', tip('Palūkanos skaičiuojamos nuo dienos, kai pinigai įkrito į sąskaitą (suteiktos paskolos – kai išmokėti). Pasirinkite banko operaciją arba įrašykite datą.'),
         matches.length ? h('div', {class: 'stack'}, h('strong', null, 'Banko operacijos, panašios į paskolos išmokėjimą:'), matches) : null,
-        d.evidence?.plannedDisbursement ? ev('plannedDisbursement') : null,
-        h('div', {class: 'form-grid'}, field('Pinigų gavimo diena', f.disb_date), field('Gauta suma', f.disb_amount, 'Jei paskola išmokėta dalimis – kitas dalis pridėkite paskolos kortelėje'))),
-      section('Pastabos', f.notes),
+        h('div', {class: 'form-grid'}, field('Pinigų gavimo diena', f.disb_date, d.evidence?.plannedDisbursement ? `Sutartyje apie išmokėjimą: „…${d.evidence.plannedDisbursement}…“` : null), field('Gauta suma', f.disb_amount, 'Jei paskola išmokėta dalimis – kitas dalis pridėkite paskolos kortelėje'))),
+      fold('Pastabos', f.notes),
       h('div', {class: 'actions sticky-actions'}, h('button', {class: 'btn btn-primary'}, 'Išsaugoti paskolą'))));
 }
 

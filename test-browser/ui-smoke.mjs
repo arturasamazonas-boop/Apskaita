@@ -75,8 +75,12 @@ try {
     const box = await info.locator('.tip-pop').boundingBox();
     assert.ok(box && box.x >= 0 && box.x + box.width <= 1500 && box.height > 10, JSON.stringify(box));
     await page.mouse.move(5, 300);
-    // A value typed over is no longer marked as read from the document.
-    await page.locator('[data-path="paymentReference"]').evaluate(() => {});
+    // The lines table shows the columns that are used; the rest come on demand.
+    assert.equal(await page.getByRole('columnheader', {name: 'Nuolaida'}).isVisible(), false);
+    assert.ok(await page.locator('table.lines').getByRole('columnheader', {name: 'Sąskaita', exact: true}).isVisible());
+    await page.getByRole('button', {name: 'Visi stulpeliai'}).click();
+    assert.ok(await page.getByRole('columnheader', {name: 'Nuolaida'}).isVisible());
+    await page.getByRole('button', {name: 'Mažiau stulpelių'}).click();
     await page.getByRole('button', {name: 'Patvirtinti ir kitas ›', exact: true}).click();
     await page.getByText(/Patvirtinta ir užregistruota/).waitFor();
     // "Patvirtinti ir kitas": the next waiting document opens by itself.

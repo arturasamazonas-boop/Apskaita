@@ -219,13 +219,26 @@ export function pager(state, reload) {
     h('span', null, `${state.offset + 1}–${state.offset + state.count}`),
     h('button', {class: 'btn btn-small', disabled: !state.hasMore, onclick: () => { state.offset += state.limit; reload(); }}, 'Kiti ›'));
 }
-/** Rarely needed fields, folded away under "Daugiau"; opened by itself when one of them already has a value. */
+const filled = (root) => [...root.querySelectorAll('input, textarea')].some((el) => (el.type === 'checkbox' || el.type === 'radio' ? false : !el.dataset.default && !/^(0([.,]0+)?)?$/.test(String(el.value || '').trim())));
+/** Rarely needed fields, folded away under "Daugiau laukų"; opened by itself when one of them already has a value. */
 export function more(...children) {
   const d = h('details', {class: 'more'}, h('summary', null, 'Daugiau laukų'), ...children);
-  d.open = [...d.querySelectorAll('input, select, textarea')].some((el) => (el.type === 'checkbox' ? el.checked && !el.defaultChecked : el.tagName === 'SELECT' ? false : String(el.value || '').trim() !== '' && !el.dataset.default));
+  d.open = filled(d);
   return d;
 }
-export function section(title, ...children) { return h('section', {class: 'card'}, title ? h('h2', null, title) : null, ...children); }
+/** A whole card that is rarely needed: only its title shows until it is opened (or already has values). */
+export function fold(title, ...children) {
+  const d = h('details', {class: 'card more fold'}, h('summary', null, title), ...children);
+  d.open = filled(d);
+  return d;
+}
+export function section(title, ...children) {
+  const sec = h('section', {class: 'card'}, title ? h('h2', null, title) : null, ...children);
+  // An explanation written deeper inside the card (in a form, a grid) also goes up to the card's heading.
+  const h2 = sec.querySelector(':scope > h2');
+  if (h2) for (const tp of sec.querySelectorAll('[data-tip-block]')) if (!tp.parentElement.matches('h1, h2, h3, h4, summary, label, .field-head')) h2.append(' ', tp);
+  return sec;
+}
 export function pageHeader(title, ...actions) { return h('header', {class: 'page-head'}, h('h1', null, title), h('div', {class: 'page-actions'}, ...actions)); }
 export function loading() { return h('div', {class: 'loading', role: 'status'}, 'Kraunama…'); }
 export function debounce(fn, ms = 300) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }

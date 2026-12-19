@@ -1,5 +1,5 @@
 // Atlyginimai: monthly payroll sheets, employees, payroll parameters, payslips.
-import {h, clear, get, post, put, del, pageHeader, section, table, money, eur, date, guard, select, input, field, can, modal, today, confirmDialog, promptDialog, badge, toast, api, tip} from '../core.mjs';
+import {h, clear, get, post, put, del, pageHeader, section, table, money, eur, date, guard, select, input, field, can, modal, today, confirmDialog, promptDialog, badge, toast, api, tip, more, fold} from '../core.mjs';
 
 const STATUS = {draft: ['Juodraštis', 'warn'], approved: ['Patvirtinta ir kontuota', 'done']};
 const tabs = (cur) => h('div', {class: 'tabs'}, [['', 'Žiniaraščiai'], ['darbuotojai', 'Darbuotojai'], ['parametrai', 'Tarifai ir parametrai']].map(([k, t]) => h('a', {class: ['tab', cur === k && 'active'], href: `#/atlyginimai${k ? '/' + k : ''}`}, t)));
@@ -195,14 +195,15 @@ async function employeeCard(main, id, state) {
   clear(main, pageHeader(id ? `Darbuotojas: ${fullName(e)}` : 'Naujas darbuotojas', h('a', {class: 'btn', href: '#/atlyginimai/darbuotojai'}, '← Sąrašas'),
     id && !ro ? h('button', {class: 'btn btn-primary', type: 'button', onclick: () => guard(() => contractDialog(id, e))}, '🖶 Darbo sutartis') : null),
     h('form', {onsubmit: async (ev) => { ev.preventDefault(); const r = await guard(() => (id ? put(`/api/employees/${id}`, body()) : post('/api/employees', body())), 'Išsaugota.'); if (r && !id) location.hash = `#/atlyginimai/darbuotojai/${r.id}`; }},
-      section('Asmens duomenys', h('div', {class: 'form-grid'}, field('Vardas', f.first_name), field('Pavardė', f.last_name), field('Asmens kodas', f.personal_code), field('Sodros pažymėjimo nr.', f.sodra_no),
-        field('El. paštas', f.email), field('Adresas', f.address), field('Banko sąskaita (IBAN)', f.iban))),
-      section('Darbo sutartis', h('div', {class: 'form-grid'}, field('Pareigos', f.position), field('Padalinys', f.department), field('Dirba nuo', f.employment_start), field('Dirba iki', f.employment_end), field('Sutarties rūšis', f.contract_type),
-        field('Darbo valandų per savaitę', f.hours_per_week), h('label', {class: 'check'}, f.active, ' Aktyvus'))),
+      section('Asmens duomenys', h('div', {class: 'form-grid'}, field('Vardas', f.first_name), field('Pavardė', f.last_name), field('Asmens kodas', f.personal_code), field('Banko sąskaita (IBAN)', f.iban)),
+        more(h('div', {class: 'form-grid'}, field('Sodros pažymėjimo nr.', f.sodra_no), field('El. paštas', f.email), field('Adresas', f.address)))),
+      section('Darbo sutartis', h('div', {class: 'form-grid'}, field('Pareigos', f.position), field('Dirba nuo', f.employment_start), field('Sutarties rūšis', f.contract_type),
+        field('Darbo valandų per savaitę', f.hours_per_week), h('label', {class: 'check'}, f.active, ' Aktyvus')),
+        more(h('div', {class: 'form-grid'}, field('Padalinys', f.department), field('Dirba iki', f.employment_end)))),
       section('Darbo užmokestis ir mokesčiai', h('div', {class: 'form-grid'}, field('Apmokėjimo būdas', f.pay_type), field('Mėnesinis atlyginimas (bruto)', f.base_salary), field('Valandinis įkainis (bruto)', f.hourly_rate),
-        h('label', {class: 'check'}, f.apply_npd, ' Taikyti NPD (pateiktas prašymas)'), field('Fiksuotas NPD', f.npd_fixed, 'Tik dėl darbingumo lygio (pvz. 1127 arba 1057 €); kitaip palikite tuščią'),
-        h('label', {class: 'check'}, f.pension_extra, ' Papildomas kaupimas pensijų fonde (3 %)'), field('Sąnaudų sąskaita', f.expense_account, '6304 – administracija, 6203 – pardavimai, 6003 – gamyba'))),
-      section('Pastabos', field('Pastabos', f.notes)),
+        h('label', {class: 'check'}, f.apply_npd, ' Taikyti NPD (pateiktas prašymas)'), h('label', {class: 'check'}, f.pension_extra, ' Papildomas kaupimas pensijų fonde (3 %)')),
+        more(h('div', {class: 'form-grid'}, field('Fiksuotas NPD', f.npd_fixed, 'Tik dėl darbingumo lygio (pvz. 1127 arba 1057 €); kitaip palikite tuščią'), field('Sąnaudų sąskaita', f.expense_account, '6304 – administracija, 6203 – pardavimai, 6003 – gamyba')))),
+      fold('Pastabos', field('Pastabos', f.notes)),
       ro ? null : h('div', {class: 'actions sticky-actions'}, h('button', {class: 'btn btn-primary'}, 'Išsaugoti'))),
     id && e.history?.length ? section('Darbo užmokesčio istorija', table([{label: 'Mėnuo', render: (x) => h('a', {href: `#/atlyginimai/${x.run_id}`}, x.period)}, {label: 'Būsena', render: (x) => badge(STATUS, x.status)},
       {label: 'Bruto', num: true, render: (x) => money(x.gross)}, {label: 'GPM', num: true, render: (x) => money(x.gpm)}, {label: 'Sodra', num: true, render: (x) => money(x.sodra)}, {label: 'Neto', num: true, render: (x) => money(x.net)}], e.history)) : null);
