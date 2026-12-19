@@ -17,6 +17,8 @@ function h(tag, attrs, ...kids) {
     else if (k === 'checked') el.checked = !!v;
     else el.setAttribute(k, v === true ? '' : v);
   }
+  // A year has four digits: without an upper bound browsers let six be typed.
+  if (tag === 'input' && el.type === 'date' && !el.max) el.max = '9999-12-31';
   for (const kid of kids.flat(3)) if (kid !== null && kid !== undefined && kid !== false) el.append(kid);
   return el;
 }

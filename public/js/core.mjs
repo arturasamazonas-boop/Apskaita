@@ -14,6 +14,8 @@ export function h(tag, attrs, ...children) {
       else el.setAttribute(k, v === true ? '' : String(v));
     }
   }
+  // A year has four digits: without an upper bound browsers let six be typed.
+  if (tag === 'input' && el.type === 'date' && !el.max) el.max = '9999-12-31';
   append(el, children);
   return el;
 }
