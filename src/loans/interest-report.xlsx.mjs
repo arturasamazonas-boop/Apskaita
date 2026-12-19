@@ -68,8 +68,8 @@ export function interestReportRows(loan, {from, to}) {
   return {rows, opening, years, calc, paid: calc.paid};
 }
 
-export async function interestReportXlsx(loan, company, {from, to}) {
-  const ExcelJS = (await import('exceljs')).default;
+/** The workbook, built with the ExcelJS given (the package on the server, its browser build in the public calculator). */
+export function interestReportWorkbook(ExcelJS, loan, company, {from, to}) {
   const {rows, opening, years} = interestReportRows(loan, {from, to});
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Apskaita';
@@ -82,7 +82,7 @@ export async function interestReportXlsx(loan, company, {from, to}) {
   ws.getCell('A4').font = {italic: true, size: 9, color: {argb: 'FF555555'}};
   ws.getCell('F6').value = 'Metinės palūkanos'; ws.getCell('F6').font = {bold: true};
   ws.getCell('H6').value = Number(loan.annual_rate) / 100; ws.getCell('H6').numFmt = '0.00%'; ws.getCell('H6').font = {bold: true};
-  ws.getCell('A6').value = `Paskola ${loan.direction === 'granted' ? 'suteikta ' : ''}${name}`.trim(); ws.getCell('A6').font = {bold: true};
+  ws.getCell('A6').value = loan.parties_text || `Paskola ${loan.direction === 'granted' ? 'suteikta ' : ''}${name}`.trim(); ws.getCell('A6').font = {bold: true};
   ws.getCell('A7').value = `Sutartis Nr.: ${loan.contract_no || '—'}${loan.contract_date ? ` (${String(loan.contract_date).slice(0, 10)})` : ''}`;
   const head = ['Oper.nr.', 'Oper.data', 'Tekstas', 'Debetas', 'Kreditas', 'Likučiai', 'Dienos', 'Suma už kurias skaičiuojamos palūk.', 'Palūkanos %', 'Palūkanų suma', ...years];
   const hr = ws.getRow(8);
@@ -136,5 +136,10 @@ export async function interestReportXlsx(loan, company, {from, to}) {
   years.forEach((y) => { ws.getCell(`${yearCol(y)}8`).numFmt = '0'; });
   [8, 11, 34, 13, 13, 14, 8, 16, 11, 14, ...years.map(() => 12)].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
   ws.views = [{state: 'frozen', ySplit: 8}];
-  return Buffer.from(await wb.xlsx.writeBuffer());
+  return wb;
+}
+
+export async function interestReportXlsx(loan, company, range) {
+  const ExcelJS = (await import('exceljs')).default;
+  return Buffer.from(await interestReportWorkbook(ExcelJS, loan, company, range).xlsx.writeBuffer());
 }
