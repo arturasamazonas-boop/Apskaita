@@ -14,7 +14,7 @@ import {fileURLToPath} from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const JS = 'text/javascript; charset=utf-8';
 // Every file the page may load, and nothing else.
-const FILES = {
+export const FILES = {
   '/palukanos': ['public/palukanos.html', 'text/html; charset=utf-8'],
   '/palukanos/app.css': ['public/css/palukanos.css', 'text/css; charset=utf-8'],
   '/palukanos/app.mjs': ['public/js/palukanos/app.mjs', JS],

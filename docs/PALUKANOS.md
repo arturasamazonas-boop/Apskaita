@@ -41,3 +41,13 @@ Tai užtikrina ne pažadas, o naršyklė:
 
 - `test/43-palukanos.test.mjs` – saugumo taisyklė, failų sąrašas, atmetamos užklausos.
 - `node test-browser/palukanos.mjs [aplankas]` – naršyklėje: visi siuntimo būdai užblokuoti, skaičiavimas, DOCX ir PDF skaitymas bei Excel atsijungus nuo tinklo, po įkėlimo – nė vienos užklausos.
+
+## Kopija adresu htt.lt/palukanos (IV.lt talpinimas)
+
+Skaičiuoklė – vien statiniai failai, todėl ta pati veikia ir ne programos serveryje.
+
+- `node tools/build-palukanos.mjs [aplankas]` surenka ją iš to paties failų sąrašo, kurį programa atiduoda adresu `/palukanos` (`src/tools/palukanos.mjs`), ir prideda `.htaccess`.
+- Saugumo taisyklė („nieko nesiųsti“) įrašoma du kartus: kaip antraštė `.htaccess` faile ir pačiame puslapyje (`<meta>`), todėl galioja ir ten, kur talpinimas `.htaccess` antraščių nesiunčia.
+- Įkėlimas – GitHub veiksmas „Skaičiuoklė į htt.lt/palukanos“ (`.github/workflows/palukanos-htt-lt.yml`, `tools/deploy-palukanos.sh`): ranka (`check` – tik parodo katalogą, `deploy`, galima „tik parodyti“) ir automatiškai, kai `main` šakoje pasikeičia skaičiuoklės failai. Įkeliama tik į `<svetainės katalogas>/palukanos`; kiti svetainės failai neliečiami, serveryje nieko netrinama.
+- Prisijungimas: repozitorijos paslaptis `FTP` (`ftp://vartotojas:slaptažodis@serveris`) arba `FTP_HOST`, `FTP_USER`, `FTP_PASSWORD`; kintamasis `FTP_DIR` – htt.lt svetainės katalogas FTP paskyroje (numatytas `/domains/htt.lt/public_html`). Kol paslapties nėra, veiksmas tik įspėja ir nieko nekelia.
+- Testas: `test/45-palukanos-static.test.mjs`.
