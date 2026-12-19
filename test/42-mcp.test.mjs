@@ -379,6 +379,18 @@ test('the original file goes to a one-time address: a statement is imported, an 
   assert.equal((await put(junk.upload_url, Buffer.from('MZ\x90\x00 not a document'))).status, 422);
 });
 
+test('a company whose application is not running (after a restart, or stopped when idle) is still told apart and filed into', async () => {
+  for (const key of [...acc.apps.keys()]) await acc.stopCompany(key);
+  await acc.pool.query('DELETE FROM company_identity');
+  const list = await tool(ownerToken, 'list_companies');
+  const b = list.companies.find((c) => c.company === 'beta');
+  assert.equal(b.note, undefined, 'its details were read'); assert.equal(b.company_code, '305555555'); assert.deepEqual(b.bank_accounts.map((x) => x.iban), [IBAN_B]);
+  for (const key of [...acc.apps.keys()]) await acc.stopCompany(key);
+  await acc.pool.query('DELETE FROM company_identity');
+  const st = await tool(ownerToken, 'import_bank_statement', {iban: IBAN_B, transactions: [{date: '2026-12-10', amount: '-12.00', counterparty: 'UAB Tiekėjas', purpose: 'Sąskaita 5', transaction_id: 'T-9'}]});
+  assert.equal(st.error, undefined, st.error); assert.equal(st.company, 'beta'); assert.equal(st.new_transactions, 1);
+});
+
 test('the person sees their connections and ends one: its tokens stop working at once', async () => {
   const c = await connect(owner, {name: 'Kita programa'});
   const list = (await owner.get('/api/account/connections')).body;

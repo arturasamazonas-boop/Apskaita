@@ -184,7 +184,12 @@ export function createMcp({pool, config, oauth, companiesOf, membership, appFor,
   async function identity(c, {fresh = false} = {}) {
     const cached = (await pool.query('SELECT * FROM company_identity WHERE company_id=$1', [c.id])).rows[0];
     if (cached && !fresh && now().getTime() - new Date(cached.updated_at).getTime() < 600000) return cached;
-    try { return await refreshIdentity(c, (await appFor(c)).app); } catch (e) {
+    try {
+      // The company's own record says which database it lives in; the entries of a person's list do not carry that.
+      const full = (await pool.query('SELECT * FROM companies WHERE id=$1 AND archived_at IS NULL', [c.id])).rows[0];
+      if (!full) throw new Error('įmonė nerasta');
+      return await refreshIdentity(c, (await appFor(full)).app);
+    } catch (e) {
       log.warn?.(`[mcp] /c/${c.slug}/ rekvizitai nenuskaityti: ${e.message}`);
       return cached || {legal_name: '', company_code: '', vat_code: '', vat_registered: false, bank_accounts: [], unavailable: true};
     }
