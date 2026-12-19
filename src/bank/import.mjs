@@ -44,7 +44,7 @@ export function balanceCheck(st, validRows) {
   return {status: 'ok', credits, debits, expected, message: 'Pradinis likutis + įplaukos − išmokos = galutinis likutis.'};
 }
 
-export async function importStatement(deps, user, {documentId, bankAccountId = null, mapping = null, opening, closing, previewOnly = false}) {
+export async function importStatement(deps, user, {documentId, bankAccountId = null, mapping = null, opening, closing, periodFrom = null, periodTo = null, previewOnly = false}) {
   requireCap(user, previewOnly ? 'read' : 'write');
   const {pool} = deps;
   const doc = await loadDocumentForUser(pool, user, documentId);
@@ -58,6 +58,12 @@ export async function importStatement(deps, user, {documentId, bankAccountId = n
     const prof = (await pool.query('SELECT mapping FROM bank_csv_profiles WHERE header_key=$1', [headerKey])).rows[0];
     if (prof) { st = await parseStatementFile(deps, file, {mapping: prof.mapping, opening, closing}); savedMapping = true; }
   }
+  // The period the statement covers, when the caller knows it (a file of rows has none of its own: its first and last
+  // row are not the period – a statement for January whose first payment is on the 31st still starts on the 1st).
+  // It may only widen what the rows show, never cut a row out.
+  const isDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+  if (isDay(periodFrom) && (!st.periodFrom || periodFrom < st.periodFrom)) st.periodFrom = periodFrom;
+  if (isDay(periodTo) && (!st.periodTo || periodTo > st.periodTo)) st.periodTo = periodTo;
   let account = null;
   if (st.iban) account = (await pool.query('SELECT * FROM bank_accounts WHERE iban=$1', [st.iban])).rows[0];
   if (bankAccountId) {

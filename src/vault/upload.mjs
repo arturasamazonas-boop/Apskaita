@@ -61,7 +61,11 @@ async function uploadOne({pool, storage, config}, user, f, workflow, meta) {
 export async function uploadVersion({pool, storage, config}, user, documentId, f, note = '') {
   requireCap(user, 'write');
   const doc = await loadDocumentForUser(pool, user, documentId);
-  if (doc.workflow === 'invoice' && doc.processing_status === 'posted') throw new AppError(409, 'posted', 'Užregistruoto dokumento originalas nekeičiamas. Įkelkite naują dokumentą arba koregavimą.');
+  // A registered document's original is evidence and is not replaced. A document registered without any file
+  // (entered by hand or through the AI connector) may still receive its original – that adds evidence, changes none.
+  if (doc.workflow === 'invoice' && doc.processing_status === 'posted' && (await pool.query(`SELECT 1 FROM stored_files WHERE document_id=$1 AND role='original' LIMIT 1`, [documentId])).rowCount) {
+    throw new AppError(409, 'posted', 'Užregistruoto dokumento originalas nekeičiamas. Įkelkite naują dokumentą arba koregavimą.');
+  }
   const {type} = await validate({storage, config}, f, 'vault');
   return tx(pool, async (db) => {
     const file = await addFile(db, storage, {documentId, buffer: f.buffer, mime: MIME[type], originalName: String(f.name).slice(0, 200), role: 'original', userId: user.id, note: String(note).slice(0, 300)});

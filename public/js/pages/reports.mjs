@@ -78,7 +78,7 @@ async function entryModal(id, {state = null, onChange = () => {}} = {}) {
   const manual = ['manual', 'opening', 'adjustment', 'cogs'].includes(e.source_type);
   const fixed = ['year_close', 'year_transfer'].includes(e.source_type) || e.reverses_entry_id;
   const mayChange = state && can(state.user, 'approve');
-  const m = modal(`Įrašas #${e.id}`, h('div', null, h('p', null, `${date(e.entry_date)} · ${e.description} · šaltinis: ${e.source?.label || e.source_type}`, e.edited_at ? h('span', {class: 'badge badge-warn', title: `Pataisyta ${dateTime(e.edited_at)}`}, ' pataisytas') : null),
+  const m = modal(`Įrašas #${e.id}`, h('div', null, h('p', null, `${date(e.entry_date)} · ${e.description} · šaltinis: ${e.source?.label || e.source_type}${e.via === 'ai_connector' ? ' · įvesta per AI jungtį' : ''}`, e.edited_at ? h('span', {class: 'badge badge-warn', title: `Pataisyta ${dateTime(e.edited_at)}`}, ' pataisytas') : null),
     e.source?.documentId ? h('a', {class: 'btn btn-small', href: `#/dokumentai/${e.source.documentId}`}, 'Šaltinio dokumentas') : null,
     e.source?.type === 'invoice' ? h('a', {class: 'btn btn-small', href: `#/${e.source.register === 'sales' ? 'pardavimai' : 'pirkimai'}/s/${e.source.id}`}, 'Sąskaita') : null,
     e.source?.type === 'bank_transaction' ? h('a', {class: 'btn btn-small', href: `#/bankas/tx/${e.source.id}`}, 'Banko operacija') : null,
@@ -164,7 +164,7 @@ async function journal(body, state) {
   const list = h('div');
   const load = async () => {
     const d = await get('/api/journal?limit=100');
-    clear(list, table([{label: 'Data', render: (e) => date(e.entry_date)}, {label: '#', key: 'id'}, {label: 'Aprašymas', key: 'description'}, {label: 'Šaltinis', key: 'source_type'}, {label: 'Suma', num: true, render: (e) => money(e.amount)},
+    clear(list, table([{label: 'Data', render: (e) => date(e.entry_date)}, {label: '#', key: 'id'}, {label: 'Aprašymas', key: 'description'}, {label: 'Šaltinis', key: 'source_type'}, {label: 'Įvedė', render: (e) => (e.via === 'ai_connector' ? h('span', {class: 'badge badge-info', title: `Įrašą per AI jungtį padarė asistentas, veikęs naudotojo ${e.created_by_name || ''} vardu`}, 'AI jungtis') : e.created_by_name || '')}, {label: 'Suma', num: true, render: (e) => money(e.amount)},
       {label: 'Eilutės', render: (e) => (e.lines || []).map((l) => `${l.account} ${Number(l.debit) ? 'D ' + l.debit : 'K ' + l.credit}`).join('; ')}, {label: 'Atšauktas', render: (e) => (e.reversed_by ? `#${e.reversed_by}` : '')},
       {label: '', render: (e) => (can(state.user, 'approve') && ['manual', 'opening', 'cogs', 'adjustment', 'year_close', 'year_transfer'].includes(e.source_type) && !e.reversed_by ? h('button', {class: 'btn btn-small', onclick: () => reverseDialog(e)}, 'Atšaukti') : '')},
       {label: '', render: (e) => (can(state.user, 'approve') && ['manual', 'opening', 'adjustment'].includes(e.source_type) ? h('button', {class: 'btn btn-small', title: 'Užpildyti naujo įrašo formą šio įrašo eilutėmis', onclick: () => copyEntry(e)}, 'Kopijuoti') : '')}],

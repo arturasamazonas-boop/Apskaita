@@ -103,7 +103,7 @@ function companiesView() {
         h('h2', null, me.isNew ? 'Sveiki prisijungę!' : 'Jūsų vardas'), h('p', {class: 'muted'}, 'Įrašykite vardą – jis bus rodomas įmonių nariams ir dokumentuose, kuriuos patvirtinsite.'),
         h('div', {class: 'new-company-row'}, profile, h('button', {class: 'btn'}, 'Išsaugoti'))) : null,
       h('div', {class: 'portal-head'}, h('h1', null, 'Jūsų įmonės'),
-        h('div', {class: 'actions'}, h('button', {class: 'btn', title: 'Prijungti Claude ar kitą AI asistentą, kad jis galėtų įkelti išrašus ir sąskaitas', onclick: connectorDialog}, 'AI jungtis'), me.demo ? h('a', {class: 'btn', href: me.demo.url, title: 'Bendra visiems: galima žiūrėti ir bandyti įvesti duomenis'}, 'Demonstracinė įmonė') : null,
+        h('div', {class: 'actions'}, h('button', {class: 'btn', title: 'Prijungti Claude ar kitą AI asistentą, kad jis galėtų įkelti dokumentus ir vesti apskaitą', onclick: connectorDialog}, 'AI jungtis'), me.demo ? h('a', {class: 'btn', href: me.demo.url, title: 'Bendra visiems: galima žiūrėti ir bandyti įvesti duomenis'}, 'Demonstracinė įmonė') : null,
           me.companies.length ? h('button', {class: 'btn btn-primary', onclick: newCompanyDialog}, '+ Nauja įmonė') : null)),
       me.companies.length
         ? h('div', null, h('ul', {class: 'card company-list'}, rows),
@@ -122,7 +122,7 @@ async function connectorDialog() {
     const d = await get('/api/account/connections');
     const addr = input({value: d.url, readonly: true, 'aria-label': 'Jungties adresas', onfocus: (e) => e.target.select()});
     clear(box,
-      h('p', null, 'Per šią jungtį Claude ar kitas AI asistentas gali jūsų vardu įkelti banko išrašus, kurti sąskaitų juodraščius ir atsakyti apie įmonių duomenis. Dokumentą jis priskiria įmonei pagal IBAN ir įmonės kodą.'),
+      h('p', null, 'Per šią jungtį Claude ar kitas AI asistentas gali jūsų vardu ir su jūsų teisėmis vesti įmonių apskaitą: įkelti banko išrašus ir sąskaitas, tvirtinti juodraščius, sudengti banką, registruoti įrašus didžiojoje knygoje ir atsakyti apie įmonių duomenis. Dokumentą jis priskiria įmonei pagal IBAN ir įmonės kodą; jo įrašai programoje pažymėti žyma „AI jungtis“.'),
       h('h3', null, 'Jungties adresas'),
       h('div', {class: 'new-company-row'}, addr, h('button', {class: 'btn', onclick: async () => { try { await navigator.clipboard.writeText(d.url); toast('Nukopijuota.', 'info'); } catch { addr.select(); } }}, 'Kopijuoti')),
       h('p', {class: 'hint'}, 'Claude: Settings → Connectors → Add custom connector → įklijuokite šį adresą → Connect. Tada prisijunkite savo el. paštu ir patvirtinkite.'),

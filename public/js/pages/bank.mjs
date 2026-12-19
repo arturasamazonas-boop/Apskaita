@@ -124,7 +124,11 @@ async function txDetail(main, id, state) {
     section('Patikra ir įrašai', h('ul', {class: 'issues'}, (v.issues || []).map((i) => h('li', {class: `issue-${i.level}`}, i.message))),
       table([{label: 'Sąskaita', key: 'account'}, {label: 'Debetas', num: true, render: (e) => (Number(e.debit) ? money(e.debit) : '')}, {label: 'Kreditas', num: true, render: (e) => (Number(e.credit) ? money(e.credit) : '')}, {label: 'Aprašymas', key: 'description'}], v.entries || []),
       p && can(state.user, 'approve') ? h('div', {class: 'actions'}, h('button', {class: 'btn btn-primary', disabled: p.blocking, onclick: approve}, 'Patvirtinti')) : null),
-    t.allocations.length ? section('Patvirtinti paskirstymai', table([{label: 'Tipas', key: 'kind'}, {label: 'Dokumentas', render: (a) => (a.invoice_id ? h('a', {href: `#/${a.register === 'sales' ? 'pardavimai' : 'pirkimai'}/s/${a.invoice_id}`}, `${a.series} ${a.number}`) : a.account_code || '—')}, {label: 'Suma', num: true, render: (a) => money(a.amount)}, {label: 'Patvirtinta', render: (a) => dateTime(a.approved_at)}], t.allocations)) : null);
+    t.allocations.length ? section('Patvirtinti paskirstymai', t.status === 'approved' && can(state.user, 'approve') && !t.allocations.some((a) => a.source_allocation_id) ? h('div', {class: 'actions'},
+      h('button', {class: 'btn btn-small btn-danger', title: 'Didžiojoje knygoje įrašas atšaukiamas (storno), operacija grįžta į nesuderintas, o sąskaita vėl lieka neapmokėta', onclick: async () => {
+        const reason = await promptDialog('Atšaukti sudengimą', 'Kodėl sudengimas atšaukiamas?', {minLength: 5});
+        if (reason && await guard(() => post(`/api/bank/transactions/${t.id}/undo`, {reason}), 'Sudengimas atšauktas.')) txDetail(main, id, state);
+      }}, 'Atšaukti sudengimą')) : null, table([{label: 'Tipas', key: 'kind'}, {label: 'Dokumentas', render: (a) => (a.invoice_id ? h('a', {href: `#/${a.register === 'sales' ? 'pardavimai' : 'pirkimai'}/s/${a.invoice_id}`}, `${a.series} ${a.number}`) : a.account_code || '—')}, {label: 'Suma', num: true, render: (a) => money(a.amount)}, {label: 'Patvirtinta', render: (a) => dateTime(a.approved_at)}], t.allocations)) : null);
 }
 
 async function statements(main, state) {
