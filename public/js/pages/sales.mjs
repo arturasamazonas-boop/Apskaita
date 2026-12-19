@@ -1,4 +1,4 @@
-import {h, clear, get, table, badge, eur, date, pager, select, field, debounce, input} from '../core.mjs';
+import {h, clear, get, table, badge, eur, date, pager, select, field, debounce, input, tip} from '../core.mjs';
 import {invoiceList, invoiceDetail, manualForm} from './invoices.mjs';
 
 const ORDER_STATE = {new: ['Naujas', 'neutral'], waiting_status: ['Laukia būsenos', 'neutral'], proposed: ['Pasiūlyta sąskaita', 'ok'], posted: ['Užregistruota', 'done'], changed_after_post: ['Pakeistas po registracijos', 'error'], needs_review: ['Reikia peržiūros', 'warn'], ignored: ['Ignoruojamas', 'muted']};
@@ -31,7 +31,7 @@ async function orders(main, rest) {
   const stateSel = select([['', 'Visos'], ...Object.entries(ORDER_STATE).map(([k, v]) => [k, v[0]])], '', {onchange: () => { st.state = stateSel.value; st.offset = 0; load(); }});
   const q = input({type: 'search', oninput: debounce(() => { st.q = q.value; load(); })});
   clear(main, h('header', {class: 'page-head'}, h('h1', null, 'Pardavimai')), salesTabs('uzsakymai'),
-    h('p', {class: 'hint'}, 'Užsakymai nėra sąskaitos ir nėra pajamos: sąskaitos pasiūlymas sukuriamas tik kai užsakymo būsena susieta su „išrašyti sąskaitą“, o registruojama tik patvirtinus.'),
+    tip('Užsakymai nėra sąskaitos ir nėra pajamos: sąskaitos pasiūlymas sukuriamas tik kai užsakymo būsena susieta su „išrašyti sąskaitą“, o registruojama tik patvirtinus.'),
     h('div', {class: 'filters'}, field('Parduotuvė', storeSel), field('Būsena', stateSel), field('Užsakymo nr.', q)), box);
   await load();
 }

@@ -1,5 +1,5 @@
 // Valiutų kursai (Lietuvos bankas) ir valiutinių straipsnių perkainojimas.
-import {h, clear, get, post, put, pageHeader, section, table, money, date, guard, select, input, field, can, today, toast, badge, promptDialog, confirmDialog} from '../core.mjs';
+import {h, clear, get, post, put, pageHeader, section, table, money, date, guard, select, input, field, can, today, toast, badge, promptDialog, confirmDialog, tip} from '../core.mjs';
 
 const STATUS = {posted: ['Užregistruota', 'done'], cancelled: ['Atšaukta', 'muted']};
 const tabs = (cur) => h('div', {class: 'tabs'}, [['', 'Kursai'], ['perkainojimas', 'Perkainojimas']].map(([k, t]) => h('a', {class: ['tab', cur === k && 'active'], href: `#/valiutos${k ? '/' + k : ''}`}, t)));
@@ -29,13 +29,13 @@ async function rates(main, state) {
   });
   [from, to, ccy].forEach((x) => x.addEventListener('change', () => guard(load)));
   clear(main, pageHeader('Valiutų kursai', can(state.user, 'write') ? [h('button', {class: 'btn btn-primary', onclick: fetchDay}, '⟳ Gauti iš Lietuvos banko'), h('button', {class: 'btn', onclick: fetchHistory}, '⟳ Valiutos istorija')] : null), tabs(''),
-    h('p', {class: 'hint'}, 'Euro ir užsienio valiutų santykiai, kuriuos skelbia Lietuvos bankas (EU tipas: ECB orientaciniai kursai ir Lietuvos banko skelbiami kitų valiutų kursai). Sąskaitos kita valiuta registruojamos pagal sandorio (PVM apskaičiavimo arba išrašymo) dienos kursą; savaitgalį ir švenčių dienomis – paskutinį paskelbtą. Kursai gaunami automatiškai kasdien po 17 val.'),
+    tip('Euro ir užsienio valiutų santykiai, kuriuos skelbia Lietuvos bankas (EU tipas: ECB orientaciniai kursai ir Lietuvos banko skelbiami kitų valiutų kursai). Sąskaitos kita valiuta registruojamos pagal sandorio (PVM apskaičiavimo arba išrašymo) dienos kursą; savaitgalį ir švenčių dienomis – paskutinį paskelbtą. Kursai gaunami automatiškai kasdien po 17 val.'),
     section(null, h('div', {class: 'filters'}, field('Nuo', from), field('Iki', to), field('Valiuta', ccy)), info), out,
     can(state.user, 'approve') ? section('Įvesti kursą ranka', h('form', {onsubmit: (e) => guard(async () => {
       e.preventDefault();
       await put('/api/fx/rates', {currency: mCcy.value.toUpperCase(), date: mDate.value, rate: mRate.value}); toast('Kursas išsaugotas.', 'ok'); mRate.value = ''; await load();
     })}, h('div', {class: 'form-grid'}, field('Data', mDate), field('Valiuta', mCcy), field('Valiutos vienetų už 1 EUR', mRate)), h('button', {class: 'btn'}, 'Išsaugoti'),
-    h('p', {class: 'hint'}, 'Ranka įvestas kursas nepakeičiamas automatiškai gautu.'))) : null);
+    tip('Ranka įvestas kursas nepakeičiamas automatiškai gautu.'))) : null);
   await load();
 }
 
@@ -74,7 +74,7 @@ async function revaluation(main, state) {
   asOf.addEventListener('change', () => guard(preview));
   clear(main, pageHeader('Valiutinių straipsnių perkainojimas'), tabs('perkainojimas'),
     section(null, h('div', {class: 'filters'}, field('Ataskaitinė data', asOf)),
-      h('p', {class: 'hint'}, 'Finansinių ataskaitų dieną piniginiai straipsniai užsienio valiuta (neapmokėtos pirkėjų ir tiekėjų sąskaitos, valiutinės banko sąskaitos) perskaičiuojami pagal tos dienos Lietuvos banko kursą. Skirtumai – į 5803 „Teigiama valiutų kursų pokyčio įtaka“ ir 6803 „Neigiama valiutų kursų pokyčio įtaka“. Kitas perkainojimas skaičiuojamas nuo perkainotų sumų; atšaukti galima tik paskutinį.'), out),
+      tip('Finansinių ataskaitų dieną piniginiai straipsniai užsienio valiuta (neapmokėtos pirkėjų ir tiekėjų sąskaitos, valiutinės banko sąskaitos) perskaičiuojami pagal tos dienos Lietuvos banko kursą. Skirtumai – į 5803 „Teigiama valiutų kursų pokyčio įtaka“ ir 6803 „Neigiama valiutų kursų pokyčio įtaka“. Kitas perkainojimas skaičiuojamas nuo perkainotų sumų; atšaukti galima tik paskutinį.'), out),
     section('Užregistruoti perkainojimai', hist));
   await Promise.all([preview(), loadHist()]);
 }

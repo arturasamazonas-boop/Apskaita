@@ -1,5 +1,5 @@
 // Shared invoice list, detail and manual invoice form (used by Pardavimai and Pirkimai).
-import {h, clear, get, post, del, confirmDialog, pageHeader, section, table, badge, PAY, DOC_TYPE, eur, money, date, dateTime, guard, select, input, field, pager, debounce, can, openFile, toast, LINE_TYPE, VAT_T, yearStart, today, apiUrl, modal, promptDialog} from '../core.mjs';
+import {h, clear, get, post, del, confirmDialog, pageHeader, section, table, badge, PAY, DOC_TYPE, eur, money, date, dateTime, guard, select, input, field, pager, debounce, can, openFile, toast, LINE_TYPE, VAT_T, yearStart, today, apiUrl, modal, promptDialog, tip, more} from '../core.mjs';
 import {invoiceDrop} from '../lib/invoice-drop.mjs';
 
 export async function invoiceList(main, register, state, extraTabs = null) {
@@ -28,7 +28,7 @@ export async function invoiceList(main, register, state, extraTabs = null) {
   const storeSel = stores.length ? select([['', 'Visos parduotuvės'], ...stores.map((s) => [s.id, s.name])], '', {onchange: () => { st.store = storeSel.value; load(); }, 'aria-label': 'Parduotuvė'}) : null;
   clear(main, pageHeader(register === 'sales' ? 'Pardavimai' : 'Pirkimai', can(state.user, 'write') ? h('a', {class: 'btn btn-primary', href: `#/${base}/nauja`}, register === 'sales' ? '+ Nauja sąskaita' : '+ Rankinis pirkimas') : null),
     extraTabs, register === 'purchase' ? invoiceDrop(state) : null, h('div', {class: 'filters'}, field('Nuo', from), field('Iki', to), field('Paieška', q), storeSel ? field('Parduotuvė', storeSel) : null),
-    h('p', {class: 'hint'}, 'Rodomos patvirtintos (užregistruotos) sąskaitos. Patvirtinimo ir apmokėjimo būsenos yra atskiros.'), box);
+    tip('Rodomos patvirtintos (užregistruotos) sąskaitos. Patvirtinimo ir apmokėjimo būsenos yra atskiros.'), box);
   await load();
 }
 
@@ -105,7 +105,7 @@ async function creditNote(inv) {
     const lines = inv.lines.map((l, i) => ({lineNo: l.line_no, quantity: qty[i].value})).filter((x) => Number(x.quantity) > 0);
     const r = await guard(() => post(`/api/invoices/${inv.id}/credit-note`, {lines, reason: reason.value, issueDate: dt.value}));
     if (r) { m.close(); toast('Kreditinės sąskaitos pasiūlymas sukurtas – peržiūrėkite ir patvirtinkite.', 'ok'); location.hash = `#/deze/${r.documentId}`; }
-  }}, h('p', {class: 'hint'}, 'Originali sąskaita nekeičiama; sukuriama susieta kreditinė sąskaita su neigiamais kiekiais.'),
+  }}, tip('Originali sąskaita nekeičiama; sukuriama susieta kreditinė sąskaita su neigiamais kiekiais.'),
   table([{label: 'Eilutė', key: 'description'}, {label: 'Parduota', num: true, render: (l) => Number(l.quantity)}, {label: 'Kredituoti', render: (l) => qty[inv.lines.indexOf(l)]}], inv.lines),
   field('Priežastis', reason), field('Data', dt), h('div', {class: 'actions'}, h('button', {class: 'btn btn-primary'}, 'Sukurti pasiūlymą'))), {wide: true});
 }
@@ -115,7 +115,7 @@ export async function manualForm(main, register, state) {
   const [series, taxCodes, accounts, products] = await Promise.all([get('/api/series'), get('/api/tax-codes'), get('/api/accounts'), get('/api/products?limit=200')]);
   const cps = (await get(`/api/counterparties?limit=200`)).items;
   const cpSel = select([['', '— naujas kontrahentas —'], ...cps.map((c) => [c.id, `${c.name}${c.company_code ? ` (${c.company_code})` : ''}`])], '');
-  const cpNew = {name: input(), companyCode: input(), vatCode: input(), address: input(), country: input({value: 'LT'})};
+  const cpNew = {name: input(), companyCode: input(), vatCode: input(), address: input(), country: input({value: 'LT', 'data-default': '1'})};
   const f = {issueDate: input({type: 'date', value: today()}), dueDate: input({type: 'date'}), seriesCode: select(series.filter((s) => s.doc_type === 'invoice').map((s) => [s.code, `${s.code} (${s.description})`]), 'PP'),
     series: input(), number: input(), orderReference: input(), notes: input()};
   // Only codes for this register; a company that is not a VAT payer issues sales invoices without VAT.
@@ -146,8 +146,8 @@ export async function manualForm(main, register, state) {
     register === 'purchase' ? invoiceDrop(state, {title: 'Turite sąskaitos failą? Įkelkite jį – duomenų nereikės vesti ranka'}) : null,
     h('form', {onsubmit: submit},
       section('Dokumentas', h('div', {class: 'form-grid'}, field('Data', f.issueDate), field('Apmokėti iki', f.dueDate),
-        register === 'sales' ? field('Serija', f.seriesCode, 'Numeris suteikiamas tvirtinant') : [field('Tiekėjo serija', f.series), field('Numeris', f.number)], field('Užsakymo nr.', f.orderReference), field('Pastabos', f.notes))),
-      section(register === 'sales' ? 'Pirkėjas' : 'Tiekėjas', field('Esamas kontrahentas', cpSel), h('div', {class: 'form-grid'}, field('Pavadinimas', cpNew.name), field('Įmonės kodas', cpNew.companyCode), field('PVM kodas', cpNew.vatCode), field('Adresas', cpNew.address), field('Šalis', cpNew.country))),
+        register === 'sales' ? field('Serija', f.seriesCode, 'Numeris suteikiamas tvirtinant') : [field('Tiekėjo serija', f.series), field('Numeris', f.number)], ), more(h('div', {class: 'form-grid'}, field('Užsakymo nr.', f.orderReference), field('Pastabos', f.notes)))),
+      section(register === 'sales' ? 'Pirkėjas' : 'Tiekėjas', field('Esamas kontrahentas', cpSel), h('div', {class: 'form-grid'}, field('Pavadinimas', cpNew.name), field('Įmonės kodas', cpNew.companyCode), field('PVM kodas', cpNew.vatCode)), more(h('div', {class: 'form-grid'}, field('Adresas', cpNew.address), field('Šalis', cpNew.country)))),
       section('Eilutės', h('div', {class: 'table-wrap'}, h('table', {class: 'grid'}, h('thead', null, h('tr', null, ['Prekė', 'Aprašymas', 'Kiekis', 'Kaina be PVM', 'PVM', 'Sąskaita'].map((t) => h('th', null, t)))), linesBox)),
         h('button', {type: 'button', class: 'btn btn-small', onclick: addLine}, '+ Eilutė')),
       h('div', {class: 'actions'}, h('button', {class: 'btn btn-primary'}, 'Sukurti juodraštį peržiūrai'))));

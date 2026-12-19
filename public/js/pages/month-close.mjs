@@ -1,5 +1,5 @@
 // Mėnesio uždarymas: checklist of open items for a month, with links, and locking the month when done.
-import {h, clear, get, post, pageHeader, section, input, field, guard, can, confirmDialog, toast} from '../core.mjs';
+import {h, clear, get, post, pageHeader, section, input, field, guard, can, confirmDialog, toast, tip} from '../core.mjs';
 
 const ICON = {error: '✗', warn: '!', info: 'i', ok: '✓'};
 const prevMonth = () => { const d = new Date(); const m = d.getMonth() === 0 ? 12 : d.getMonth(); return `${d.getMonth() === 0 ? d.getFullYear() - 1 : d.getFullYear()}-${String(m).padStart(2, '0')}`; };
@@ -27,6 +27,6 @@ export async function render(main, rest, state) {
   };
   month.addEventListener('change', () => guard(load));
   clear(main, pageHeader('Mėnesio uždarymas'),
-    h('div', {class: 'filters'}, field('Mėnuo', month), h('p', {class: 'hint'}, 'Vienoje vietoje – kas dar neatlikta mėnesiui uždaryti. Paspaudus „Atidaryti“ pateksite ten, kur tai sutvarkoma.')), out);
+    h('div', {class: 'filters'}, field('Mėnuo', month), tip('Vienoje vietoje – kas dar neatlikta mėnesiui uždaryti. Paspaudus „Atidaryti“ pateksite ten, kur tai sutvarkoma.')), out);
   await load();
 }

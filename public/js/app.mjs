@@ -1,5 +1,5 @@
 // App shell: login, navigation, hash router, onboarding wizard.
-import {h, clear, get, post, put, api, setCsrf, toast, showError, guard, field, input, select, pageHeader, section, can, debounce, ENV_LABEL, BASE, ACCOUNTS} from './core.mjs';
+import {h, clear, get, post, put, api, setCsrf, toast, showError, guard, field, input, select, pageHeader, section, can, debounce, ENV_LABEL, BASE, ACCOUNTS, tip} from './core.mjs';
 import {rekvizitaiButton} from './lib/company-fill.mjs';
 
 export const state = {user: null, company: null};
@@ -289,9 +289,9 @@ async function onboarding() {
   const seriesInputs = series.map((s) => ({code: s.code, doc_type: s.doc_type, padding: s.padding, description: s.description, next: input({value: s.next_number, inputmode: 'numeric', 'aria-label': `${s.code} kitas numeris`})}));
   const iban = input({placeholder: 'LT…'}), bankName = input({placeholder: 'Banko pavadinimas'});
   const steps = [
-    ['Įmonė', () => h('div', null, h('div', {class: 'actions-left'}, rekvizitaiButton(f), h('span', {class: 'hint'}, ' – nukopijuokite savo įmonės puslapį iš rekvizitai.lt, ir laukai užsipildys')), h('div', {class: 'form-grid'}, field('Pavadinimas', f.name), field('Teisinė forma', f.legal_form), field('Įmonės kodas', f.company_code, '7–9 skaitmenys'), field('Adresas', f.address), field('El. paštas', f.email), field('Telefonas', f.phone)))],
+    ['Įmonė', () => h('div', null, h('div', {class: 'actions-left'}, rekvizitaiButton(f), tip(' – nukopijuokite savo įmonės puslapį iš rekvizitai.lt, ir laukai užsipildys')), h('div', {class: 'form-grid'}, field('Pavadinimas', f.name), field('Teisinė forma', f.legal_form), field('Įmonės kodas', f.company_code, '7–9 skaitmenys'), field('Adresas', f.address), field('El. paštas', f.email), field('Telefonas', f.phone)))],
     ['PVM', () => h('div', {class: 'form-grid'}, h('label', {class: 'check'}, f.vat_registered, ' Įmonė yra PVM mokėtoja'), field('PVM mokėtojo kodas', f.vat_code), field('PVM mokėtoja nuo', f.vat_registered_from),
-      h('p', {class: 'hint'}, 'PVM tarifai ir kodai pagal VMI PVM klasifikatorių (galioja nuo 2026-01-01). Taikymą turi patikrinti buhalteris – žr. Nustatymai → PVM kodai.'))],
+      tip('PVM tarifai ir kodai pagal VMI PVM klasifikatorių (galioja nuo 2026-01-01). Taikymą turi patikrinti buhalteris – žr. Nustatymai → PVM kodai.'))],
     ['Sąskaitos', () => h('div', null, h('p', null, 'Įdiegtas pradinis supaprastintas sąskaitų planas ir kontavimo susiejimai (pirkėjų/tiekėjų skolos, PVM, bankas, avansai, mokesčiai). Juos galite keisti Nustatymuose.'),
       field('Ilgalaikio turto vertės riba (EUR be PVM)', f.asset_threshold, 'Pagal įmonės apskaitos politiką. Brangesnė įranga siūloma kaip ilgalaikis turtas.'))],
     ['Numeracija', () => h('div', null, h('p', null, 'Pardavimo sąskaitų serijos. Numeris suteikiamas tik patvirtinant sąskaitą ir yra unikalus.'),

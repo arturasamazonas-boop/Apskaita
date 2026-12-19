@@ -29,7 +29,7 @@ try {
   // Tax calendar from the menu: mark the previous month's i.SAF as filed.
   await page.click('.menu-top:text("Ataskaitos")');
   await page.getByRole('menuitem', {name: 'Mokesčių kalendorius ir pateikimai'}).click();
-  await page.waitForSelector('h1:text("Mokesčių kalendorius")');
+  await page.waitForSelector('h1:has-text("Mokesčių kalendorius")');
   const isafRow = page.locator('tr', {has: page.locator('a:text("i.SAF registrai")')}).filter({has: page.locator(`td:text-is("${last}")`)});
   await isafRow.locator('button:text("Pateikta")').click();
   await page.getByLabel('Registracijos Nr. / nuoroda').fill('ISAF-777');
@@ -55,12 +55,12 @@ try {
   await page.waitForSelector('h2:text-matches("Laukia patvirtinimo \\\\([12]\\\\)")');
   if (out) await page.screenshot({path: `${out}/pasikartojancios.png`, fullPage: true});
   await page.locator('section:has(h2:text-matches("Laukia patvirtinimo")) tbody tr').first().click();
-  await page.waitForSelector('h2:text("Eilutės")');
+  await page.waitForSelector('h2:has-text("Eilutės")');
   // Cost of sales calculated from stock movements.
-  await page.goto(t.base + '/#/ataskaitos/savikaina'); await page.waitForSelector('h2:text("Parduotų prekių savikaina")');
+  await page.goto(t.base + '/#/ataskaitos/savikaina'); await page.waitForSelector('h2:has-text("Parduotų prekių savikaina")');
   await page.fill('input[type=month]', last);
   await page.click('button:text("Apskaičiuoti pagal prekių judėjimą")');
-  await page.waitForSelector('h2:text("Apskaičiuota savikaina")');
+  await page.waitForSelector('h2:has-text("Apskaičiuota savikaina")');
   assert.equal(await page.inputValue('.field:has-text("Suma (EUR)") input'), '18.00'); // 3 × 6.00
   if (out) await page.screenshot({path: `${out}/savikaina.png`, fullPage: true});
   // Vacation pay by VDU in the payroll sheet.

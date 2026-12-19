@@ -1,5 +1,5 @@
 // Atlyginimai: monthly payroll sheets, employees, payroll parameters, payslips.
-import {h, clear, get, post, put, del, pageHeader, section, table, money, eur, date, guard, select, input, field, can, modal, today, confirmDialog, promptDialog, badge, toast, api} from '../core.mjs';
+import {h, clear, get, post, put, del, pageHeader, section, table, money, eur, date, guard, select, input, field, can, modal, today, confirmDialog, promptDialog, badge, toast, api, tip} from '../core.mjs';
 
 const STATUS = {draft: ['Juodraštis', 'warn'], approved: ['Patvirtinta ir kontuota', 'done']};
 const tabs = (cur) => h('div', {class: 'tabs'}, [['', 'Žiniaraščiai'], ['darbuotojai', 'Darbuotojai'], ['parametrai', 'Tarifai ir parametrai']].map(([k, t]) => h('a', {class: ['tab', cur === k && 'active'], href: `#/atlyginimai${k ? '/' + k : ''}`}, t)));
@@ -35,7 +35,7 @@ async function newRun(main, state) {
   clear(main, pageHeader('Naujas darbo užmokesčio žiniaraštis'), tabs(''),
     section(null, h('form', {onsubmit: async (e) => { e.preventDefault(); const r = await guard(() => post('/api/payroll/runs', {period: period.value, norm_days: norm.value, payment_date: pay.value}), 'Žiniaraštis sukurtas.'); if (r) location.hash = `#/atlyginimai/${r.id}`; }},
       h('div', {class: 'form-grid'}, field('Mėnuo', period), field('Darbo dienų norma', norm, 'Pagal darbo dienas be švenčių; galite pakeisti'), field('Išmokėjimo data', pay, 'Pagal šią datą algos patenka į GPM313 (pvz., rugsėjo DU, išmokėtas spalio 10 d., – spalio GPM313)')),
-      h('p', {class: 'hint'}, 'Į žiniaraštį įtraukiami visi tą mėnesį dirbę darbuotojai (ir vėliau atleisti). Dirbtos dienos užpildomos pagal normą (pradėjusiems ar baigusiems darbą mėnesio viduryje – proporcingai) – jas galėsite pakeisti.'),
+      tip('Į žiniaraštį įtraukiami visi tą mėnesį dirbę darbuotojai (ir vėliau atleisti). Dirbtos dienos užpildomos pagal normą (pradėjusiems ar baigusiems darbą mėnesio viduryje – proporcingai) – jas galėsite pakeisti.'),
       h('button', {class: 'btn btn-primary'}, 'Sukurti žiniaraštį'))));
   await refresh();
 }
@@ -110,7 +110,7 @@ async function runSheet(main, id, state) {
       section('Mokėtinos sumos', h('dl', {class: 'dl'}, h('dt', null, 'Išmokėti darbuotojams'), h('dd', null, eur(t.to_pay)), h('dt', null, 'GPM į VMI'), h('dd', null, eur(t.gpm)),
         h('dt', null, 'Sodrai (VSD+PSD+kaupimas+darbdavio)'), h('dd', null, eur(t.sodra_total)), h('dt', null, 'Darbo vietos kaina'), h('dd', null, h('strong', null, eur(t.cost)))),
       h('dl', {class: 'dl'}, h('dt', null, 'Jau išmokėta (įvesti išmokėjimai)'), h('dd', null, eur(t.paid)), h('dt', null, 'Liko išmokėti'), h('dd', null, eur(t.remaining))),
-      h('p', {class: 'hint'}, 'Stulpelyje „Išmokėta“ kiekvienam darbuotojui įveskite, kada ir kiek išmokėta (avansas, likusi dalis). Išmokėjimas iš karto registruojamas didžiojoje knygoje (D 4480 / K banko ar kasos sąskaita) ir pagal jo datą patenka į GPM313. Jei tą patį mokėjimą jau užregistravote iš banko išrašo, įvesdami pasirinkite „neregistruoti“. GPM (4481) ir Sodros (4482) mokėjimus registruokite banke.')),
+      tip('Stulpelyje „Išmokėta“ kiekvienam darbuotojui įveskite, kada ir kiek išmokėta (avansas, likusi dalis). Išmokėjimas iš karto registruojamas didžiojoje knygoje (D 4480 / K banko ar kasos sąskaita) ir pagal jo datą patenka į GPM313. Jei tą patį mokėjimą jau užregistravote iš banko išrašo, įvesdami pasirinkite „neregistruoti“. GPM (4481) ir Sodros (4482) mokėjimus registruokite banke.')),
       section('Taikyti parametrai', h('dl', {class: 'dl'}, h('dt', null, 'Galioja nuo'), h('dd', null, date(p.effective_from)), h('dt', null, 'MMA'), h('dd', null, eur(p.mma)),
         h('dt', null, 'NPD'), h('dd', null, `${money(p.npd_max)} − ${Number(p.npd_coef)} × (DU − MMA)`), h('dt', null, 'GPM'), h('dd', null, `${Number(p.gpm_rate)} %`),
         h('dt', null, 'Darbuotojo Sodra'), h('dd', null, `VSD ${Number(p.vsd_rate)} % + PSD ${Number(p.psd_rate)} %`), h('dt', null, 'Papildomas kaupimas'), h('dd', null, `${Number(p.pension_extra_rate)} %`),
@@ -142,7 +142,7 @@ async function payoutsDialog(run, l, state, onDone) {
         if (r) { changed = true; redraw(r); }
       }}, h('h3', null, 'Naujas išmokėjimas'), h('div', {class: 'form-grid'}, field('Data', dt), field('Suma, €', amount), field('Išmokėta iš', acc, 'Registruojama D 4480 / K pasirinkta sąskaita'), field('Pastaba', note)),
       h('div', {class: 'actions'}, h('button', {class: 'btn btn-primary'}, 'Įrašyti išmokėjimą'))) : null,
-      h('p', {class: 'hint'}, 'Pagal išmokėjimo datą suma patenka į to mėnesio GPM313: iki 15 d. – 6 laukelis, po 15 d. – 7 laukelis (bruto ir GPM dalis proporcinga išmokėtai neto sumai).'));
+      tip('Pagal išmokėjimo datą suma patenka į to mėnesio GPM313: iki 15 d. – 6 laukelis, po 15 d. – 7 laukelis (bruto ir GPM dalis proporcinga išmokėtai neto sumai).'));
     return body;
   };
   const redraw = (r) => { const line = r.lines.find((x) => String(x.employee_id) === String(l.employee_id)); const box = m.dialog.querySelector('.modal-body'); box.replaceChildren(draw(line)); };
@@ -216,7 +216,7 @@ async function params(main, state) {
   const f = Object.fromEntries(keys.map(([k, , t]) => [k, input({type: t || 'text', inputmode: t ? null : 'decimal', value: t ? '' : latest[k] ?? ''})]));
   const note = input();
   clear(main, pageHeader('Atlyginimų tarifai ir parametrai'), tabs('parametrai'),
-    h('p', {class: 'hint'}, 'Parametrai taikomi pagal žiniaraščio mėnesio paskutinę dieną. Naujiems metams pridėkite naują eilutę – senų žiniaraščių skaičiavimas nesikeis. Paspaudus eilutę, jos reikšmės įkeliamos į formą (pvz. įrašyti vėliau patvirtintą VDU). Reikšmes patikrinkite su buhalteriu (VMI, Sodra).'),
+    tip('Parametrai taikomi pagal žiniaraščio mėnesio paskutinę dieną. Naujiems metams pridėkite naują eilutę – senų žiniaraščių skaičiavimas nesikeis. Paspaudus eilutę, jos reikšmės įkeliamos į formą (pvz. įrašyti vėliau patvirtintą VDU). Reikšmes patikrinkite su buhalteriu (VMI, Sodra).'),
     table([...keys.map(([k, label]) => ({label, num: k !== 'effective_from', render: (r) => (k === 'effective_from' ? h('span', {style: {whiteSpace: 'nowrap'}}, date(r[k])) : r[k] === null ? h('span', {class: 'text-error', title: 'Dar nepatvirtinta'}, 'nepatvirtinta') : String(Number(r[k])))}))], rows,
       {onRow: can(state.user, 'settings') ? (r) => { keys.forEach(([k, , t]) => { f[k].value = t ? String(r[k]).slice(0, 10) : r[k] === null ? '' : String(Number(r[k])); }); note.value = r.note || ''; f.mma.focus(); } : null}),
     h('ul', {class: 'hint'}, rows.filter((r) => r.note).map((r) => h('li', null, h('strong', null, `Nuo ${date(r.effective_from)}: `), r.note))),
@@ -237,7 +237,7 @@ async function contractDialog(id, e) {
     const a = h('a', {href: URL.createObjectURL(await res.blob()), download: `darbo-sutartis-${fullName(e).replace(/[^\p{L}\d]+/gu, '-')}.pdf`});
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); m.close();
   }); }},
-  h('p', {class: 'hint'}, 'Duomenys imami iš darbuotojo kortelės (asmens kodas, adresas, pareigos, darbo pradžia, atlyginimas, sutarties rūšis) ir įmonės rekvizitų. Patikslinkite trūkstamas sąlygas.'),
+  tip('Duomenys imami iš darbuotojo kortelės (asmens kodas, adresas, pareigos, darbo pradžia, atlyginimas, sutarties rūšis) ir įmonės rekvizitų. Patikslinkite trūkstamas sąlygas.'),
   h('div', {class: 'form-grid'}, field('Sutarties Nr.', f.number), field('Sudarymo data', f.date), field('Sudarymo vieta', f.place), field('Darbovietė', f.workplace), field('Išbandymas', f.probationMonths), field('Kasmetinės atostogos, d. d.', f.leaveDays),
     field('Darbdavio atstovas', f.employerRep), field('Atstovo pareigos', f.employerRepTitle)),
   field('Pareigų aprašymas', f.duties), field('Darbo laiko režimas', f.workTime), field('Darbo užmokesčio mokėjimas', f.payDays),

@@ -26,13 +26,13 @@ try {
   await page.goto(t.base + '/#/apzvalga'); await page.waitForSelector('.menubar');
   await page.click('.menu-top:text("Finansai")');
   await page.getByRole('menuitem', {name: 'Palūkanos', exact: true}).click();
-  await page.waitForSelector('h1:text("Palūkanos")');
+  await page.waitForSelector('h1:has-text("Palūkanos")');
   // Drag the agreement onto the drop zone.
   const b64 = (await fs.readFile(file)).toString('base64');
   const dt = await page.evaluateHandle((b) => { const d = new DataTransfer(); d.items.add(new File([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))], 'paskolos-sutartis.docx')); return d; }, b64);
   await page.dispatchEvent('.dropzone', 'dragover', {dataTransfer: dt});
   await page.dispatchEvent('.dropzone', 'drop', {dataTransfer: dt});
-  await page.waitForSelector('h1:text("Paskolos sutarties sąlygos")');
+  await page.waitForSelector('h1:has-text("Paskolos sutarties sąlygos")');
   const val = async (label) => page.inputValue('#' + await page.$eval(`label:text-is("${label}")`, (l) => l.htmlFor));
   assert.equal(await val('Palūkanos, % per metus'), '6');
   assert.equal(await val('Grąžinti iki'), '2027-03-31');
@@ -53,7 +53,7 @@ try {
   await page.waitForFunction(() => /801,37/.test(document.body.textContent));
   // Accrue the interest to the ledger: the accrual date itself always counts (cut-off) → 801,37.
   await page.waitForSelector('text=Bus užregistruota');
-  assert.match(await page.textContent('section:has(h2:text("Palūkanų kaupimas DK"))'), /D 6802 .* \/ K 491 .*801,37/);
+  assert.match(await page.textContent('section:has(h2:has-text("Palūkanų kaupimas DK"))'), /D 6802 .* \/ K 491 .*801,37/);
   await page.click('button:text("Kaupti palūkanas DK iki 2026-09-30")');
   await page.click('.modal button.btn-primary');
   await page.waitForSelector('text=Palūkanos jau sukauptos iki 2026-09-30');
@@ -69,9 +69,9 @@ try {
   assert.match(String(ws.getCell('A3').value), /PALŪKANŲ PRISKAIČIAVIMO ATASKAITA UŽ 2026 METUS/);
   assert.equal(ws.getCell('D10').value, 25000);
   // List and the manual calculator.
-  await page.click('a:text("← Palūkanos")'); await page.waitForSelector('h1:text("Palūkanos")');
+  await page.click('a:text("← Palūkanos")'); await page.waitForSelector('h1:has-text("Palūkanos")');
   await page.waitForSelector('a:text("P-2026/07 (2026-03-15)")');
-  const calc = page.locator('section:has(h2:text("Skaičiavimas ranka"))');
+  const calc = page.locator('section:has(h2:has-text("Skaičiavimas ranka"))');
   await calc.locator('input >> nth=0').fill('10 000,00');
   await calc.locator('input.date-input >> nth=0').fill('2026-01-01');
   await calc.locator('input.date-input >> nth=1').fill('2026-12-31');

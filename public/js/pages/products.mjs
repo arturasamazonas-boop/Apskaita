@@ -1,5 +1,5 @@
 // Prekės / Paslaugos: product list, product card (all fields + user-defined rodikliai), stock balances and movements.
-import {h, clear, get, post, put, del, pageHeader, section, table, money, eur, date, guard, select, input, field, pager, debounce, can, modal, today, confirmDialog} from '../core.mjs';
+import {h, clear, get, post, put, del, pageHeader, section, table, money, eur, date, guard, select, input, field, pager, debounce, can, modal, today, confirmDialog, tip} from '../core.mjs';
 
 const KIND = {goods: 'Prekė', service: 'Paslauga'};
 const MOVE = {purchase: 'Pirkimas', sale: 'Pardavimas', opening: 'Pradinis likutis', adjustment: 'Inventorizacijos koregavimas', writeoff: 'Nurašymas'};
@@ -96,7 +96,7 @@ async function card(main, id, state) {
       e.preventDefault();
       if (await guard(() => post('/api/stock/movements', {productId: id, kind: g.kind.value, date: g.date.value, quantity: g.quantity.value, unitCost: g.unitCost.value, note: g.note.value}), 'Likutis atnaujintas.')) { m.close(); card(main, id, state); }
     }}, h('div', {class: 'form-grid'}, field('Tipas', g.kind), field('Data', g.date), field('Kiekis', g.quantity, 'Koregavimui – su ženklu (pvz. -2); nurašymui – teigiamas kiekis'), field('Vieneto savikaina', g.unitCost), field('Pastaba / priežastis', g.note)),
-    h('p', {class: 'hint'}, 'Tai kiekio įrašas. Nurašymo ar inventorizacijos vertės pokytį DK registruokite žurnale (pvz. D 6312 / K 204).'),
+    tip('Tai kiekio įrašas. Nurašymo ar inventorizacijos vertės pokytį DK registruokite žurnale (pvz. D 6312 / K 204).'),
     h('div', {class: 'actions'}, h('button', {class: 'btn btn-primary'}, 'Išsaugoti'))));
   };
   const extStore = select(stores.map((s) => [s.id, s.name]), ''), extId = input({placeholder: 'Išorinis prekės / varianto ID'});
@@ -135,7 +135,7 @@ async function stock(main, state) {
   };
   [f.asOf, f.group, f.nonzero].forEach((x) => x.addEventListener('change', () => guard(load)));
   clear(main, pageHeader('Prekių likučiai'), tabs('likuciai'),
-    h('p', {class: 'hint'}, 'Likutis = pirkimai − pardavimai (iš užregistruotų sąskaitų, susietų su preke) ± pradiniai likučiai, koregavimai ir nurašymai. Vertė informacinė; DK atsargų vertė – sąskaitoje 204.'),
+    tip('Likutis = pirkimai − pardavimai (iš užregistruotų sąskaitų, susietų su preke) ± pradiniai likučiai, koregavimai ir nurašymai. Vertė informacinė; DK atsargų vertė – sąskaitoje 204.'),
     h('div', {class: 'filters'}, field('Datai', f.asOf), field('Grupė', f.group), h('label', {class: 'check'}, f.nonzero, ' tik nenuliniai')), box);
   await load();
 }
@@ -189,6 +189,6 @@ async function attributes(main, state) {
     rows, {onRow: write ? (a) => attributeDialog(a, load) : null, empty: 'Rodiklių dar nėra.'}));
   };
   clear(main, pageHeader('Prekių rodikliai', write ? h('button', {class: 'btn btn-primary', onclick: () => attributeDialog(null, load)}, '+ Naujas rodiklis') : null), tabs('rodikliai'),
-    h('p', {class: 'hint'}, 'Savi prekių rodikliai (pvz. „Diametras“, mm). Sukurtas rodiklis atsiranda visų prekių kortelėse, o pažymėtas „Rodyti prekių sąraše“ – ir prekių sąrašo stulpelyje. Pagal rodiklio reikšmę galima ieškoti sąraše. Užpildyto rodiklio ištrinti negalima – jį galima padaryti neaktyvų.'), box);
+    tip('Savi prekių rodikliai (pvz. „Diametras“, mm). Sukurtas rodiklis atsiranda visų prekių kortelėse, o pažymėtas „Rodyti prekių sąraše“ – ir prekių sąrašo stulpelyje. Pagal rodiklio reikšmę galima ieškoti sąraše. Užpildyto rodiklio ištrinti negalima – jį galima padaryti neaktyvų.'), box);
   await load();
 }

@@ -1,11 +1,11 @@
 // Integracijos: Saleor and OpenCart connections, sync status, counts, errors, retry, status mapping, setup instructions.
-import {h, clear, get, post, put, pageHeader, section, table, dateTime, guard, select, input, field, can, modal, toast, apiUrl} from '../core.mjs';
+import {h, clear, get, post, put, pageHeader, section, table, dateTime, guard, select, input, field, can, modal, toast, apiUrl, tip} from '../core.mjs';
 
 export async function render(main, rest, state) {
   const [stores, defaults, jobs] = await Promise.all([get('/api/stores'), get('/api/stores/defaults'), get('/api/jobs?status=dead')]);
   const syncJobs = jobs.filter((j) => j.type === 'store_sync' || j.type === 'webhook_event');
   clear(main, pageHeader('Integracijos', can(state.user, 'settings') ? h('button', {class: 'btn btn-primary', onclick: () => storeForm(null, defaults, () => render(main, rest, state))}, '+ Prijungti parduotuvę') : null),
-    h('p', {class: 'hint'}, 'Duomenys sinchronizuojami iš parduotuvės į apskaitą. Užsakymai tampa sąskaitų pasiūlymais tik pagal būsenų susiejimą ir registruojami tik patvirtinus. Užregistruotos sąskaitos po užsakymo pakeitimų niekada nekeičiamos automatiškai.'),
+    tip('Duomenys sinchronizuojami iš parduotuvės į apskaitą. Užsakymai tampa sąskaitų pasiūlymais tik pagal būsenų susiejimą ir registruojami tik patvirtinus. Užregistruotos sąskaitos po užsakymo pakeitimų niekada nekeičiamos automatiškai.'),
     stores.length ? stores.map((s) => storeCard(s, defaults, state, () => render(main, rest, state))) : section(null, h('p', null, 'Parduotuvių dar nėra.')),
     syncJobs.length ? section('Nepavykusios sinchronizavimo užduotys', table([{label: 'Užduotis', key: 'id'}, {label: 'Tipas', key: 'type'}, {label: 'Bandymų', key: 'attempts'}, {label: 'Klaida', key: 'last_error'},
       {label: '', render: (j) => (can(state.user, 'write') ? h('button', {class: 'btn btn-small', onclick: () => guard(() => post(`/api/jobs/${j.id}/retry`), 'Užduotis grąžinta į eilę.').then(() => render(main, rest, state))}, 'Kartoti') : '')}], syncJobs)) : null,
@@ -20,7 +20,7 @@ export async function render(main, rest, state) {
         h('li', null, 'Plėtinio nustatymuose įjunkite, nukopijuokite raktą, pasirinktinai nurodykite leidžiamus IP ir užbaigtų grąžinimų būsenų ID.'),
         h('li', null, 'Čia prijunkite parduotuvę: parduotuvės adresas (be index.php) ir raktas. OpenCart webhookų neturi – naudojamas periodinis sinchronizavimas.'),
         h('li', null, 'Plėtinys tik skaito užsakymus (SELECT), nekeičia OpenCart branduolio failų ir duomenų.')),
-      h('p', {class: 'hint'}, 'Automatiniai testai naudoja vietinius imitacinius serverius ir testinius duomenis; tikros parduotuvės prijungimas turi būti patikrintas atskirai.')));
+      tip('Automatiniai testai naudoja vietinius imitacinius serverius ir testinius duomenis; tikros parduotuvės prijungimas turi būti patikrintas atskirai.')));
 }
 
 function storeCard(s, defaults, state, reload) {

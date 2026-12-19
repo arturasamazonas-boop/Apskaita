@@ -1,5 +1,5 @@
 // Skolų suderinimo aktas: choose a counterparty and a date, review the balances and download the act as PDF.
-import {h, clear, get, pageHeader, section, guard, input, field, select, table, money, eur, date, today, debounce, apiUrl} from '../core.mjs';
+import {h, clear, get, pageHeader, section, guard, input, field, select, table, money, eur, date, today, debounce, apiUrl, tip} from '../core.mjs';
 
 export async function render(main, rest, state) {
   const params = new URLSearchParams(location.hash.split('?')[1] || '');
@@ -21,7 +21,7 @@ export async function render(main, rest, state) {
       h('div', {class: 'cards'}, [['Jūsų skola mums (+)', a.receivable], ['Mūsų skola jums (–)', a.payable], ['Skolos likutis', a.balance]].map(([t, v]) => h('div', {class: 'card stat'}, h('div', {class: 'stat-title'}, t), h('div', {class: 'stat-value'}, eur(v))))),
       a.open.length ? table([{label: 'Tipas', render: (r) => (r.register === 'sales' ? 'Pardavimas' : 'Pirkimas')}, {label: 'Data', render: (r) => date(r.issue_date)}, {label: 'Numeris', key: 'number'}, {label: 'Terminas', render: (r) => date(r.due_date)},
         {label: 'Suma', num: true, render: (r) => money(r.gross)}, {label: 'Likutis', num: true, render: (r) => money(r.outstanding)}], a.open) : h('p', {class: 'hint'}, 'Neapmokėtų sąskaitų nėra.'),
-      h('p', {class: 'hint'}, 'Likučiai – iš didžiosios knygos pirkėjų / tiekėjų ir avansų sąskaitų su šiuo kontrahentu. Akte paliekama vieta kontrahento patvirtinimui ir parašams.')));
+      tip('Likučiai – iš didžiosios knygos pirkėjų / tiekėjų ir avansų sąskaitų su šiuo kontrahentu. Akte paliekama vieta kontrahento patvirtinimui ir parašams.')));
   };
   q.addEventListener('input', debounce(() => guard(fill)));
   [cpSel, asOf].forEach((x) => x.addEventListener('change', () => guard(load)));

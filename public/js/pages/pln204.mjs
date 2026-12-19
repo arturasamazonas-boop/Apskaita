@@ -1,6 +1,6 @@
 // PLN204 metinė pelno mokesčio deklaracija as in VMI EDS: pages PLN204, PLN204_2 and the PLN204S annex,
 // values from the ledger and the non-deductible expense rules, editable on the form, EDS file (.ffdata) and PDF.
-import {h, clear, get, put, api, pageHeader, section, guard, input, field, toast, today, table, money, can, select} from '../core.mjs';
+import {h, clear, get, put, api, pageHeader, section, guard, input, field, toast, today, table, money, can, select, tip} from '../core.mjs';
 import {edsFormView} from '../lib/eds-form.mjs';
 
 const TITLES = {PLN204: 'PLN204 – 1 lapas', PLN204_2: 'PLN204 – 2 lapas', PLN204S: 'PLN204S priedas – neleidžiami atskaitymai'};
@@ -39,7 +39,7 @@ export async function render(main, rest, state) {
     const addRow = (r) => { rows.push(r); body.append(h('tr', null, h('td', null, r.acc), h('td', null, r.code), h('td', null, r.pct), h('td', null, r.note))); };
     const all = [...rows]; rows.length = 0; all.forEach(addRow);
     clear(rulesBox, h('details', null, h('summary', null, `Neleidžiamų atskaitymų taisyklės (${rules.length})`),
-      h('p', {class: 'hint'}, 'Kokia sąnaudų sąskaitos dalis laikoma neleidžiamais atskaitymais (PMĮ 31 str.) ir kokiu PLN204S rūšies kodu. Pvz. reprezentacija – 50 % (kodas 06), baudos – 100 % (01), parama – 100 % (12), dovanos – 100 % (13).'),
+      tip('Kokia sąnaudų sąskaitos dalis laikoma neleidžiamais atskaitymais (PMĮ 31 str.) ir kokiu PLN204S rūšies kodu. Pvz. reprezentacija – 50 % (kodas 06), baudos – 100 % (01), parama – 100 % (12), dovanos – 100 % (13).'),
       h('table', {class: 'grid'}, h('thead', null, h('tr', null, ['Sąskaita', 'PLN204S kodas', '%', 'Pastaba'].map((t) => h('th', null, t)))), body),
       can(state.user, 'approve') ? h('div', {class: 'actions-left'}, h('button', {class: 'btn btn-small', onclick: () => addRow({acc: input({style: {maxWidth: '7rem'}}), code: select(codes.map((c) => [c.value, `${c.value} – ${c.label.slice(0, 70)}`]), '31'), pct: input({value: '100', style: {maxWidth: '5rem'}}), note: input()})}, '+ Taisyklė'),
         h('button', {class: 'btn btn-primary', onclick: () => guard(async () => {
@@ -67,7 +67,7 @@ export async function render(main, rest, state) {
     h('button', {class: 'btn btn-primary', onclick: () => download('ffdata')}, '⇩ EDS failas (.ffdata)'),
     h('button', {class: 'btn', onclick: () => download('pdf')}, '⇩ PDF')),
   section(null, h('div', {class: 'form-grid'}, field('Mokestiniai metai', year)),
-    h('p', {class: 'hint'}, 'Forma PLN204 (08 versija) su PLN204S priedu – tokia pati kaip VMI EDS. Teikiama iki kitų metų birželio 15 d. Sumos – sveikais eurais. 18–19 laukeliai – iš didžiosios knygos (uždarymo įrašai neįskaičiuojami), 20 – iš PLN204S priedo pagal taisykles, toliau skaičiuojama kaip EDS. Tuščius laukelius galite užpildyti spustelėję.'),
+    tip('Forma PLN204 (08 versija) su PLN204S priedu – tokia pati kaip VMI EDS. Teikiama iki kitų metų birželio 15 d. Sumos – sveikais eurais. 18–19 laukeliai – iš didžiosios knygos (uždarymo įrašai neįskaičiuojami), 20 – iš PLN204S priedo pagal taisykles, toliau skaičiuojama kaip EDS. Tuščius laukelius galite užpildyti spustelėję.'),
     rulesBox, info),
   out);
   await load();

@@ -1,6 +1,6 @@
 // SAM – pranešimas Sodrai apie apdraustuosius (v07), shown on the official Sodra form pages, from the month's payroll sheet;
 // FFData file for upload to Sodra EDAS and a PDF.
-import {h, clear, get, pageHeader, section, guard, input, field, today, table, money, apiUrl} from '../core.mjs';
+import {h, clear, get, pageHeader, section, guard, input, field, today, table, money, apiUrl, tip} from '../core.mjs';
 import {edsFormView} from '../lib/eds-form.mjs';
 
 const prevMonth = () => { const [y, m] = today().split('-').map(Number); return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7); };
@@ -38,7 +38,7 @@ export async function render(main, rest, state) {
     h('button', {class: 'btn btn-primary', onclick: () => dl('ffdata')}, '⇩ EDAS failas (.ffdata)'),
     h('button', {class: 'btn', onclick: () => dl('pdf')}, '⇩ PDF')),
   section(null, h('div', {class: 'form-grid'}, field('Mėnuo', month), field('Užpildė (14 laukelis)', preparator), h('label', {class: 'check'}, revised, ' Patikslintas pranešimas (P35)')),
-    h('p', {class: 'hint'}, 'Pranešimas apie apdraustuosius už ataskaitinį laikotarpį (SAM, 07 versija) – teikiamas Sodrai per EDAS iki kito mėnesio 15 d. Duomenys – iš patvirtinto mėnesio darbo užmokesčio žiniaraščio; forma rodoma ant oficialaus Sodros blanko. EDAS: Pranešimai → Įkelti failą.'),
+    tip('Pranešimas apie apdraustuosius už ataskaitinį laikotarpį (SAM, 07 versija) – teikiamas Sodrai per EDAS iki kito mėnesio 15 d. Duomenys – iš patvirtinto mėnesio darbo užmokesčio žiniaraščio; forma rodoma ant oficialaus Sodros blanko. EDAS: Pranešimai → Įkelti failą.'),
     info),
   out);
   await load();

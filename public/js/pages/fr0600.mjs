@@ -1,6 +1,6 @@
 // PVM deklaracija FR0600 shown exactly as the VMI EDS form: the official form page as background, values in the form's cells.
 // Fields the program does not fill can be typed in on the form; the EDS file (.ffdata) and the PDF are built from what is shown.
-import {h, clear, get, api, pageHeader, section, guard, input, field, select, toast, today} from '../core.mjs';
+import {h, clear, get, api, pageHeader, section, guard, input, field, select, toast, today, tip} from '../core.mjs';
 import {edsFormView} from '../lib/eds-form.mjs';
 
 const SUM36 = ['E27', 'E29', 'E29A', 'E30', 'E31', 'E32', 'E33', 'E34'];
@@ -69,8 +69,8 @@ export async function render(main) {
     h('button', {class: 'btn btn-primary', onclick: () => download('ffdata')}, '⇩ EDS failas (.ffdata)'),
     h('button', {class: 'btn', onclick: () => download('pdf')}, '⇩ PDF')),
   section(null, h('div', {class: 'form-grid'}, field('Mokestinis laikotarpis', month), field('Deklaracija', kind)),
-    h('p', {class: 'hint'}, 'Forma FR0600 (03 versija) – tokia pati kaip VMI EDS. Sumos – sveikais eurais. Tuščius laukelius galite užpildyti spustelėję ant jų; 36 laukelis skaičiuojamas automatiškai (27+29+29A+30+31+32+33+34−35). 3–6 ir 10 laukelius užpildo EDS.'),
-    h('p', {class: 'hint'}, 'Programa deklaracijos nepateikia: atsisiųstą .ffdata failą įkelkite EDS sistemoje (Pildyti formą → FR0600 → Įkelti failą), patikrinkite ir pateikite. ',
+    tip('Forma FR0600 (03 versija) – tokia pati kaip VMI EDS. Sumos – sveikais eurais. Tuščius laukelius galite užpildyti spustelėję ant jų; 36 laukelis skaičiuojamas automatiškai (27+29+29A+30+31+32+33+34−35). 3–6 ir 10 laukelius užpildo EDS.'),
+    tip('Programa deklaracijos nepateikia: atsisiųstą .ffdata failą įkelkite EDS sistemoje (Pildyti formą → FR0600 → Įkelti failą), patikrinkite ir pateikite. ',
       h('a', {href: '#/ataskaitos/pvm-deklaracija'}, 'Skaičiavimo išklotinė pagal PVM kodus →')),
     notesBox),
   out);

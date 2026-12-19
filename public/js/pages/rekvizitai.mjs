@@ -1,6 +1,6 @@
 // Įmonė iš rekvizitai.lt: landing page of the "→ Apskaita" bookmarklet and the paste flow.
 // The page text travels only inside this browser (URL fragment, never sent to the server); it is parsed here.
-import {h, clear, get, post, put, pageHeader, section, guard, input, field, can, toast, BASE} from '../core.mjs';
+import {h, clear, get, post, put, pageHeader, section, guard, input, field, can, toast, BASE, tip} from '../core.mjs';
 import {parseCompanyText, bookmarklet} from '../lib/company-parse.mjs';
 import {pasteDialog, vatCheckButton, REKVIZITAI_URL} from '../lib/company-fill.mjs';
 
@@ -22,7 +22,7 @@ export async function render(main, rest, state) {
       h('li', null, 'Nutempkite šį mygtuką į žymių juostą: ', bm),
       h('li', null, 'Atsidarykite įmonę ', h('a', {href: REKVIZITAI_URL, target: '_blank', rel: 'noopener noreferrer'}, 'rekvizitai.lt'), ' ir paspauskite žymę „→ Apskaita“.'),
       h('li', null, 'Atsidarys ši programa su užpildytais duomenimis – liks patikrinti ir paspausti „Sukurti kontrahentą“ arba „Naudoti kaip mano įmonės duomenis“.')),
-    h('p', {class: 'hint'}, 'Žymė perskaito tik jūsų atidaryto puslapio tekstą jūsų naršyklėje ir perduoda jį šiai programai. Rekvizitai.lt automatinių užklausų iš serverių neleidžia, todėl duomenys imami per jūsų naršyklę.')),
+    tip('Žymė perskaito tik jūsų atidaryto puslapio tekstą jūsų naršyklėje ir perduoda jį šiai programai. Rekvizitai.lt automatinių užklausų iš serverių neleidžia, todėl duomenys imami per jūsų naršyklę.')),
     section('Be žymės', h('p', null, 'Nukopijuokite visą įmonės puslapio tekstą ir įklijuokite.'),
       h('button', {class: 'btn', onclick: () => pasteDialog((d) => review(main, d, state))}, 'Įklijuoti įmonės puslapio tekstą')));
 }

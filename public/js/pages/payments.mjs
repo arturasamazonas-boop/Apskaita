@@ -1,5 +1,5 @@
 // Mokėjimų ruošimas: choose open supplier invoices (or a payroll sheet) and download a SEPA pain.001 file for upload to the bank.
-import {h, clear, get, api, pageHeader, section, table, money, date, guard, select, input, field, can, today, toast} from '../core.mjs';
+import {h, clear, get, api, pageHeader, section, table, money, date, guard, select, input, field, can, today, toast, tip} from '../core.mjs';
 
 async function download(body) {
   const res = await api('POST', '/api/payments/sepa', body, {raw: true});
@@ -22,7 +22,7 @@ export async function render(main, rest, state) {
   const runOpts = runs.filter((r) => r.status === 'approved');
   const run = select(runOpts.map((r) => [r.id, `${r.period} – išmokėti ${money(r.to_pay)} €`]), runOpts[0]?.id || '');
   clear(main, pageHeader('Mokėjimų ruošimas (SEPA)'),
-    h('p', {class: 'hint'}, 'Sugeneruojamas ISO 20022 pain.001.001.03 failas, kurį priima Lietuvos bankai. Failas tik paruošia mokėjimus – juos pasirašote banke. Apmokėjimai apskaitoje užregistruojami importavus banko išrašą.'),
+    tip('Sugeneruojamas ISO 20022 pain.001.001.03 failas, kurį priima Lietuvos bankai. Failas tik paruošia mokėjimus – juos pasirašote banke. Apmokėjimai apskaitoje užregistruojami importavus banko išrašą.'),
     !accounts.length ? h('p', {class: 'issue issue-warning'}, h('a', {href: '#/bankas/saskaitos'}, 'Pirmiausia įveskite įmonės banko sąskaitą →')) : null,
     section(null, h('div', {class: 'form-grid'}, field('Mokėti iš sąskaitos', acct), field('Mokėjimo data', exec))),
     section('Tiekėjų sąskaitos',
@@ -36,7 +36,7 @@ export async function render(main, rest, state) {
         return download({source: 'invoices', bankAccountId: acct.value, executionDate: exec.value, items: [...picked.values()].map((p) => ({id: p.id, amount: p.amount.value, iban: p.iban.value}))});
       })}, '⇩ Mokėjimų failas (XML)') : null)),
     section('Darbo užmokestis',
-      runOpts.length ? [h('div', {class: 'form-grid'}, field('Patvirtintas žiniaraštis', run)), h('p', {class: 'hint'}, 'Mokama darbuotojams „Išmokėti“ sumos į darbuotojo kortelėje nurodytą IBAN (mokėjimo paskirtis – SALA).'),
+      runOpts.length ? [h('div', {class: 'form-grid'}, field('Patvirtintas žiniaraštis', run)), tip('Mokama darbuotojams „Išmokėti“ sumos į darbuotojo kortelėje nurodytą IBAN (mokėjimo paskirtis – SALA).'),
         can(state.user, 'approve') ? h('button', {class: 'btn', onclick: () => guard(() => download({source: 'payroll', runId: run.value, bankAccountId: acct.value, executionDate: exec.value}))}, '⇩ Atlyginimų mokėjimų failas') : null]
         : h('p', {class: 'hint'}, 'Patvirtintų darbo užmokesčio žiniaraščių nėra.')));
   recount();

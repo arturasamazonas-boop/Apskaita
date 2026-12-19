@@ -24,6 +24,8 @@ try {
   await page.waitForFunction(() => document.querySelector('.fs-title')?.textContent.startsWith('2026-06-30'));
   assert.match(await page.textContent('.issue-ok'), /Turtas lygus/);
   if (out) await page.screenshot({path: `${out}/1-balansas.png`, fullPage: true});
+  // Leaving the date field reloads the form once more; the amounts are typed after that.
+  await page.locator('h1').click(); await page.waitForTimeout(600);
   await page.click('button:text("Įvesti praėjusio laikotarpio sumas ranka")');
   await page.fill('input[aria-label="4. Pinigai ir pinigų ekvivalentai praėjęs laikotarpis"]', '5000');
   await page.click('button:text("Išsaugoti praėjusio laikotarpio sumas")');
@@ -39,7 +41,7 @@ try {
   await page.getByRole('menuitem', {name: 'Apyvartos žiniaraštis (bandomasis balansas)'}).waitFor();
   if (out) await page.screenshot({path: `${out}/3-submenu.png`});
   await page.getByRole('menuitem', {name: 'Skolų suderinimo aktas'}).click();
-  await page.waitForSelector('h1:text("Skolų suderinimo aktas")');
+  await page.waitForSelector('h1:has-text("Skolų suderinimo aktas")');
   await page.focus('.menu-top:text("Ataskaitos")'); await page.keyboard.press('ArrowDown');
   for (let i = 0; i < 20 && !(await page.evaluate(() => document.activeElement.classList.contains('menu-subtoggle'))); i++) await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowRight');

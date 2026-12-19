@@ -33,17 +33,17 @@ try {
     await page.goto(`${base}/${n}`); // redirected to /n/
     await page.waitForSelector('.menubar');
     assert.match(await page.textContent('.env-badge'), new RegExp(`Testinė aplinka: ${n[0].toUpperCase()}${n.slice(1)}`));
-    await page.goto(`${base}/${n}/#/prekes/nauja`); await page.waitForSelector('h1:text("Nauja prekės kortelė")');
+    await page.goto(`${base}/${n}/#/prekes/nauja`); await page.waitForSelector('h1:has-text("Nauja prekės kortelė")');
     await page.fill('#' + await page.$eval('label:text-is("Pavadinimas")', (l) => l.htmlFor), product);
     await page.click('button:text("Išsaugoti kortelę")');
-    await page.waitForSelector(`h1:text("Prekės kortelė: ${product}")`);
+    await page.waitForSelector(`h1:has-text("Prekės kortelė: ${product}")`);
     await page.goto(`${base}/${n}/#/prekes`); await page.waitForSelector(`td:text("${product}")`);
     assert.equal(await page.locator('td:text("Ievos prekė")').count() + await page.locator('td:text("Sonatos prekė")').count(), 1, `only ${n}'s own product`);
     if (out) await page.screenshot({path: `${out}/env-${n}.png`});
   }
   await page.goto(`${base}/`); await page.waitForSelector('.menubar');
   assert.equal(await page.locator('.env-badge').count(), 0, 'the main environment has no badge');
-  await page.goto(`${base}/#/prekes`); await page.waitForSelector('h1:text("Prekės / Paslaugos")');
+  await page.goto(`${base}/#/prekes`); await page.waitForSelector('h1:has-text("Prekės / Paslaugos")');
   await page.waitForSelector('text=Prekių nerasta.');
   assert.deepEqual(errors, []);
   console.log('Environments browser check OK');

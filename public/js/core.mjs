@@ -23,8 +23,47 @@ export function h(tag, attrs, ...children) {
 function append(el, children) {
   for (const c of children.flat(Infinity)) {
     if (c === null || c === undefined || c === false) continue;
+    // An explanation written beside the content (tip) goes to the nearest heading above it, as an ⓘ.
+    if (c instanceof Element && c.dataset.tipBlock) { const head = headingBefore(el); if (head) { head.append(' ', c); continue; } }
     el.appendChild(c instanceof Node ? c : document.createTextNode(String(c)));
   }
+}
+function headingBefore(el) {
+  for (let i = el.children.length - 1; i >= 0; i--) {
+    const k = el.children[i];
+    if (/^H[1-4]$/.test(k.tagName)) return k;
+    if (k.classList.contains('page-head')) return k.querySelector('h1');
+  }
+  return /^(H[1-4]|SUMMARY)$/.test(el.tagName) ? el : null;
+}
+
+// ---------------------------------------------------------------- explanations on demand
+// Pages stay short: what explains (rather than tells the state of things) is behind an ⓘ and pops up on hover,
+// keyboard focus or a tap. A ★ marks a value that was read from a document.
+function placePop(host) {
+  const pop = host.querySelector('.tip-pop');
+  if (!pop) return;
+  pop.style.left = '0px'; pop.style.top = '0px';
+  const r = host.getBoundingClientRect(), w = pop.offsetWidth, hgt = pop.offsetHeight, vw = document.documentElement.clientWidth, vh = window.innerHeight;
+  const left = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, vw - w - 8));
+  const below = r.bottom + hgt + 6 < vh || r.top - hgt - 4 < 0;
+  pop.style.left = `${left}px`; pop.style.top = `${below ? r.bottom + 2 : r.top - hgt - 2}px`;
+}
+function popHost(cls, mark, label, content) {
+  const host = h('span', {class: cls, tabindex: '0', role: 'button', 'aria-label': label}, mark, h('span', {class: 'tip-pop', role: 'tooltip'}, content));
+  for (const ev of ['mouseenter', 'focus']) host.addEventListener(ev, () => placePop(host));
+  host.addEventListener('keydown', (e) => { if (e.key === 'Escape') host.blur(); });
+  return host;
+}
+/** ⓘ with an explanation that pops up. Used alone in a card or a page it moves to the heading above it. */
+export function tip(...content) { const el = popHost('tip', 'ⓘ', 'Paaiškinimas', content); el.dataset.tipBlock = '1'; return el; }
+/** ⓘ that stays where it is put (beside a label, in a table cell). */
+export function tipHere(...content) { return popHost('tip', 'ⓘ', 'Paaiškinimas', content); }
+/** ★ – the value was read from a document; the pop-up shows from where, a click may show the place. */
+export function star(content, onclick) {
+  const el = popHost('star', '★', 'Reikšmė paimta iš dokumento', content || 'Reikšmė paimta iš dokumento.');
+  if (onclick) { el.classList.add('star-link'); el.addEventListener('click', onclick); el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onclick(e); } }); }
+  return el;
 }
 export const clear = (el, ...children) => { el.replaceChildren(); append(el, children); return el; };
 
@@ -150,7 +189,9 @@ export function promptDialog(title, label, {placeholder = '', minLength = 0, mul
 export function field(label, input, hint) {
   const id = input.id || `f${Math.random().toString(36).slice(2, 9)}`;
   input.id = id;
-  return h('div', {class: 'field'}, h('label', {for: id}, label), input, hint ? h('small', {class: 'hint'}, hint) : null);
+  // An explanation of the field pops up from an ⓘ beside the label; something to act on (a link, a button) stays under the field.
+  const live = hint instanceof Element && (hint.matches('a,button,label,input') || hint.querySelector('a,button,input'));
+  return h('div', {class: 'field'}, h('div', {class: 'field-head'}, h('label', {for: id}, label), hint && !live ? tipHere(hint) : null), input, live ? h('small', {class: 'hint'}, hint) : null);
 }
 export const input = (attrs = {}) => h('input', {type: 'text', ...attrs});
 export function select(options, value, attrs = {}) {
@@ -177,6 +218,12 @@ export function pager(state, reload) {
     h('button', {class: 'btn btn-small', disabled: !state.offset, onclick: () => { state.offset = Math.max(0, state.offset - state.limit); reload(); }}, '‹ Ankstesni'),
     h('span', null, `${state.offset + 1}–${state.offset + state.count}`),
     h('button', {class: 'btn btn-small', disabled: !state.hasMore, onclick: () => { state.offset += state.limit; reload(); }}, 'Kiti ›'));
+}
+/** Rarely needed fields, folded away under "Daugiau"; opened by itself when one of them already has a value. */
+export function more(...children) {
+  const d = h('details', {class: 'more'}, h('summary', null, 'Daugiau laukų'), ...children);
+  d.open = [...d.querySelectorAll('input, select, textarea')].some((el) => (el.type === 'checkbox' ? el.checked && !el.defaultChecked : el.tagName === 'SELECT' ? false : String(el.value || '').trim() !== '' && !el.dataset.default));
+  return d;
 }
 export function section(title, ...children) { return h('section', {class: 'card'}, title ? h('h2', null, title) : null, ...children); }
 export function pageHeader(title, ...actions) { return h('header', {class: 'page-head'}, h('h1', null, title), h('div', {class: 'page-actions'}, ...actions)); }

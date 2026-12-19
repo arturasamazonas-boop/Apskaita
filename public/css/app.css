@@ -336,3 +336,17 @@ select.co-switch option { color: #1d2733; background: #fff; font-weight: 400; }
 /* Date fields: year-month-day text with the browser's calendar behind the icon (public/js/date-field.mjs). */
 .date-input { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235a6875' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='16' rx='2'/%3E%3Cpath d='M3 10h18M8 3v4M16 3v4'/%3E%3C/svg%3E") !important; background-repeat: no-repeat !important; background-position: right .55rem center !important; background-size: 1.05rem !important; padding-right: 2.1rem !important; font-variant-numeric: tabular-nums; }
 .date-input.date-bad { border-color: #a3261d !important; }
+
+/* Explanations on demand: ⓘ and ★ with a pop-up (public/js/core.mjs). */
+.field-head { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
+.tip, .star { position: relative; display: inline-flex; align-items: center; justify-content: center; cursor: help; font-weight: 400; font-size: .95rem; line-height: 1; border-radius: 50%; vertical-align: middle; }
+.tip { color: var(--muted); } .tip:hover, .tip:focus { color: var(--primary); outline: none; }
+.star { color: #c98a00; } .star-link { cursor: pointer; } .star:focus { outline: 2px solid var(--primary); outline-offset: 1px; }
+.tip-pop { display: none; position: fixed; z-index: 90; max-width: min(27rem, calc(100vw - 16px)); width: max-content; padding: .55rem .75rem; border-radius: 8px; background: var(--surface); color: var(--text); border: 1px solid var(--border);
+  box-shadow: 0 8px 28px rgba(16, 24, 40, .22); font-size: .86rem; font-weight: 400; line-height: 1.45; text-align: left; white-space: normal; cursor: default; }
+.tip:hover > .tip-pop, .tip:focus > .tip-pop, .tip:focus-within > .tip-pop, .star:hover > .tip-pop, .star:focus > .tip-pop { display: block; }
+h1 > .tip, h2 > .tip, h3 > .tip { font-size: 1rem; margin-left: .15rem; }
+.from-doc > input, .from-doc > select { background-color: #fff8dc; border-color: #d9a400; }
+@media (prefers-color-scheme: dark) { .from-doc > input, .from-doc > select { background-color: #33270b; border-color: #8a6a12; } .star { color: #f2c25c; } }
+details.more { margin-top: .8rem; } details.more > summary { cursor: pointer; color: var(--primary); font-weight: 600; font-size: .9rem; } details.more[open] > summary { margin-bottom: .7rem; }
+@media print { .tip, .star { display: none !important; } }

@@ -1,5 +1,5 @@
 // Pasikartojančios sąskaitos: templates (rent, subscriptions) that create draft sales invoices on their dates.
-import {h, clear, get, post, put, pageHeader, section, table, input, select, field, guard, can, date, money, toast, debounce} from '../core.mjs';
+import {h, clear, get, post, put, pageHeader, section, table, input, select, field, guard, can, date, money, toast, debounce, tip} from '../core.mjs';
 
 const INTERVALS = [[1, 'Kas mėnesį'], [2, 'Kas 2 mėn.'], [3, 'Kas ketvirtį'], [6, 'Kas pusmetį'], [12, 'Kas metus']];
 
@@ -47,7 +47,7 @@ export async function render(main, tabs, state) {
   };
   const total = (t) => t.lines.reduce((s, l) => s + Number(l.quantity || 0) * Number(l.unitPrice || 0), 0);
   clear(main, pageHeader('Pardavimai'), tabs,
-    h('p', {class: 'hint'}, 'Šablonas kas periodą sukuria pardavimo sąskaitos juodraštį (kasdien automatiškai arba paspaudus mygtuką). Numeris suteikiamas ir sąskaita registruojama tik patvirtinus juodraštį.'),
+    tip('Šablonas kas periodą sukuria pardavimo sąskaitos juodraštį (kasdien automatiškai arba paspaudus mygtuką). Numeris suteikiamas ir sąskaita registruojama tik patvirtinus juodraštį.'),
     can(state.user, 'write') ? h('div', {class: 'actions'}, h('button', {class: 'btn btn-primary', onclick: () => edit()}, '+ Naujas šablonas'),
       h('button', {class: 'btn', onclick: () => guard(async () => { const r = await post('/api/recurring-invoices/generate', {}); toast(r.created.length ? `Sukurta juodraščių: ${r.created.length}.` : 'Šiandien kurti nėra ką.', 'ok'); render(main, tabs, state); })}, 'Sukurti suėjusius juodraščius dabar')) : null,
     formBox,

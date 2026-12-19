@@ -1,5 +1,5 @@
 // GPM313 mėnesinė pajamų mokesčio deklaracija shown as the VMI EDS form, from payroll sheets by payment month.
-import {h, clear, get, api, pageHeader, section, guard, input, field, toast, today, table, money, date} from '../core.mjs';
+import {h, clear, get, api, pageHeader, section, guard, input, field, toast, today, table, money, date, tip} from '../core.mjs';
 import {edsFormView} from '../lib/eds-form.mjs';
 
 export async function render(main) {
@@ -44,7 +44,7 @@ export async function render(main) {
     h('button', {class: 'btn btn-primary', onclick: () => download('ffdata')}, '⇩ EDS failas (.ffdata)'),
     h('button', {class: 'btn', onclick: () => download('pdf')}, '⇩ PDF')),
   section(null, h('div', {class: 'form-grid'}, field('Išmokėjimo mėnuo', month)),
-    h('p', {class: 'hint'}, 'Forma GPM313 (01 versija) – tokia pati kaip VMI EDS. Teikiama už mėnesį, kurį išmokėtos pajamos, iki kito mėnesio 15 d. 5 laukelis – per mėnesį išmokėtas darbo užmokestis (bruto), 6 ir 7 – išskaičiuotas GPM nuo išmokų iki 15 d. ir po 15 d. pagal žiniaraščio išmokėjimo datą. Tuščius laukelius galite užpildyti spustelėję.'),
+    tip('Forma GPM313 (01 versija) – tokia pati kaip VMI EDS. Teikiama už mėnesį, kurį išmokėtos pajamos, iki kito mėnesio 15 d. 5 laukelis – per mėnesį išmokėtas darbo užmokestis (bruto), 6 ir 7 – išskaičiuotas GPM nuo išmokų iki 15 d. ir po 15 d. pagal žiniaraščio išmokėjimo datą. Tuščius laukelius galite užpildyti spustelėję.'),
     notesBox, runsBox),
   out);
   await load();

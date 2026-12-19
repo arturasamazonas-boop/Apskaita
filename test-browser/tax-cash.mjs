@@ -25,7 +25,7 @@ try {
   // PLN204 from the menu, year 2025.
   await page.click('.menu-top:text("Ataskaitos")');
   await page.getByRole('menuitem', {name: 'PLN204 pelno mokesčio deklaracija (EDS forma)'}).click();
-  await page.waitForSelector('h1:text("PLN204 metinė pelno mokesčio deklaracija")');
+  await page.waitForSelector('h1:has-text("PLN204 metinė pelno mokesčio deklaracija")');
   await page.fill('input[type=number]', '2025'); await page.dispatchEvent('input[type=number]', 'change');
   await page.waitForFunction(() => document.querySelectorAll('.eds-form').length === 3);
   assert.equal(await chars(page, '.eds-field[data-field="E19"]'), '59000');
@@ -42,7 +42,7 @@ try {
   // SAM.
   await page.click('.menu-top:text("Atlyginimai")');
   await page.getByRole('menuitem', {name: 'SAM pranešimas Sodrai'}).click();
-  await page.waitForSelector('h1:text("SAM pranešimas Sodrai")');
+  await page.waitForSelector('h1:has-text("SAM pranešimas Sodrai")');
   await page.fill('input[type=month]', '2026-09'); await page.dispatchEvent('input[type=month]', 'change');
   await page.waitForFunction(() => document.querySelectorAll('.eds-form').length === 2);
   assert.equal(await chars(page, '.eds-form >> nth=1 >> .eds-field[data-field="PaymentSum_1"]'), '42540');
@@ -52,13 +52,13 @@ try {
   // Cash: KPO for other income, then the cash book.
   await page.click('.menu-top:text("Finansai")');
   await page.getByRole('menuitem', {name: 'Naujas KPO (pajamos)'}).click();
-  await page.waitForSelector('h1:text("Kasos pajamų orderis (KPO)")');
+  await page.waitForSelector('h1:has-text("Kasos pajamų orderis (KPO)")');
   await page.selectOption('select >> nth=0', 'other');
   await page.selectOption('select >> nth=1', '5001');
   await page.getByLabel('Suma, €').fill('250');
   await page.getByLabel('Gauta iš').fill('Petras Petraitis');
   await page.click('button:text("Registruoti ir kontuoti")');
-  await page.waitForSelector('h1:text("KPO 000001")');
+  await page.waitForSelector('h1:has-text("KPO 000001")');
   const [f3] = await Promise.all([page.waitForEvent('download'), page.click('button:text("PDF (spausdinti)")')]);
   assert.equal(f3.suggestedFilename(), 'KPO000001.pdf');
   await page.goto(t.base + '/#/kasa/knyga');

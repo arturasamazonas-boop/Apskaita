@@ -1,5 +1,5 @@
 // Mokesčių kalendorius: returns and payments with deadlines; mark a return as filed (with the EDS number).
-import {h, clear, get, post, pageHeader, section, table, input, field, guard, can, date, modal, toast, confirmDialog} from '../core.mjs';
+import {h, clear, get, post, pageHeader, section, table, input, field, guard, can, date, modal, toast, confirmDialog, tip} from '../core.mjs';
 
 const STATUS = {filed: ['Pateikta', 'done'], overdue: ['Vėluoja', 'error'], soon: ['Artėja', 'warn'], upcoming: ['Laukia', 'info']};
 const iso = (d) => d.toISOString().slice(0, 10);
@@ -36,7 +36,7 @@ export async function render(main, rest, state) {
           ? h('button', {class: 'btn btn-small', onclick: () => guard(async () => { await post('/api/tax-filings', {form: i.form, period: i.period, filed: false}); load(); })}, 'Atšaukti žymą')
           : h('button', {class: 'btn btn-small', onclick: () => mark(i)}, i.payment ? 'Sumokėta' : 'Pateikta'))},
       ], d.items, {empty: 'Šiuo laikotarpiu prievolių nėra.', rowClass: (i) => (i.status === 'overdue' ? 'row-error' : null)}),
-      h('p', {class: 'hint'}, 'Terminai pagal bendrąsias taisykles: GPM313, SAM ir įmokos – iki kito mėnesio 15 d., i.SAF – iki 20 d., PVM deklaracija ir FR0564 – iki 25 d., PLN204 – iki birželio 15 d. Jei terminas – ne darbo diena, jis perkeliamas į kitą darbo dieną. Programa deklaracijų nepateikia – pateikę EDS ar EDAS sistemoje, pažymėkite čia.'));
+      tip('Terminai pagal bendrąsias taisykles: GPM313, SAM ir įmokos – iki kito mėnesio 15 d., i.SAF – iki 20 d., PVM deklaracija ir FR0564 – iki 25 d., PLN204 – iki birželio 15 d. Jei terminas – ne darbo diena, jis perkeliamas į kitą darbo dieną. Programa deklaracijų nepateikia – pateikę EDS ar EDAS sistemoje, pažymėkite čia.'));
   };
   from.addEventListener('change', () => guard(load)); to.addEventListener('change', () => guard(load));
   clear(main, pageHeader('Mokesčių kalendorius'), h('div', {class: 'filters'}, field('Terminai nuo', from), field('iki', to)), section(null, out));
