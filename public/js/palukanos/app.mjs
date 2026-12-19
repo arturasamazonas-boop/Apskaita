@@ -127,7 +127,8 @@ async function takeFile(file) {
     // The payout day: the one the agreement names, otherwise the agreement's own date (the person corrects it if the money came later).
     autoDate = '';
     if (x.plannedDisbursement) set('firstDate', x.plannedDisbursement, ev.plannedDisbursement, (v) => { events[0].date = v; });
-    else set('firstDate', x.contractDate, ev.contractDate, (v) => { events[0].kind = 'disbursement'; events[0].date = autoDate = v; });
+    // Copied from the agreement's date, it is a guess, not a value read from the agreement: no star, no highlight.
+    else if (x.contractDate) { events[0].kind = 'disbursement'; events[0].date = autoDate = x.contractDate; }
     set('contractNo', x.contractNo, ev.contractNo, (v) => { f.contractNo.value = v; });
     set('lender', x.lender?.name, ev.lender, (v) => { f.lender.value = v; });
     set('borrower', x.borrower?.name, ev.borrower, (v) => { f.borrower.value = v; });
@@ -136,8 +137,8 @@ async function takeFile(file) {
     // sight; the rest is folded away.
     const notes = warnings.filter((w) => !/banko operacij|ar įmonė paskolą gavo/.test(w));
     const key = notes.filter((w) => /kintam|perskaičiuota|kita palūkanų norma/i.test(w)), other = notes.filter((w) => !key.includes(w));
-    // One passage per value: the currency stands beside the amount, a payout date copied from the agreement's date beside that date.
-    const quoted = found.filter((k) => evidence[k] && k !== 'currency' && !(k === 'firstDate' && autoDate));
+    // One passage per value: the currency stands beside the amount, 
+    const quoted = found.filter((k) => evidence[k] && k !== 'currency');
     docInfo = {name: file.name, kind: doc.kind, pages: doc.pages};
     clear(docBox,
       h('div', {class: 'doc-head'}, h('strong', null, file.name), h('span', {class: 'muted'}, ` · ${doc.kind}${doc.pages ? `, ${doc.pages} psl.` : ''}`),
