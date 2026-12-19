@@ -49,7 +49,7 @@ try {
   assert.match(pdf.suggestedFilename(), /^FR0600_2026-09-01_2026-09-30_patikslinta\.pdf$/);
   // i.SAF: registers previewed from the generated XML.
   await page.goto(t.base + '/#/ataskaitos/isaf');
-  await page.fill('input[type=date] >> nth=0', '2026-09-01'); await page.fill('input[type=date] >> nth=1', '2026-09-30');
+  await page.fill('input.date-input >> nth=0', '2026-09-01'); await page.fill('input.date-input >> nth=1', '2026-09-30');
   await page.click('button:text("Tikrinti")');
   await page.waitForSelector('.isaf-view');
   const sales = await page.$$eval('.isaf-view section:nth-of-type(2) tbody tr td', (tds) => tds.map((x) => x.textContent));

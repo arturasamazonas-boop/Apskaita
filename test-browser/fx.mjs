@@ -21,7 +21,7 @@ try {
   await page.click('.menu-top:text("Finansai")');
   await page.getByRole('menuitem', {name: 'Valiutų kursai', exact: true}).click();
   await page.waitForSelector('h1:text("Valiutų kursai")');
-  await page.fill('input[type=date] >> nth=0', '2026-10-01'); await page.fill('input[type=date] >> nth=1', '2026-10-01'); await page.dispatchEvent('input[type=date] >> nth=1', 'change');
+  await page.fill('input.date-input >> nth=0', '2026-10-01'); await page.fill('input.date-input >> nth=1', '2026-10-01'); await page.dispatchEvent('input.date-input >> nth=1', 'change');
   await page.click('button:text("Gauti iš Lietuvos banko")');
   await page.waitForSelector('td:text("1.1298")');
   if (out) await page.screenshot({path: `${out}/fx-rates.png`, fullPage: true});
@@ -36,7 +36,7 @@ try {
   assert.equal((await acc.post(`/api/proposals/${p.id}/approve`, {contentHash: p.content_hash})).status, 200);
   // Revaluation at 2026-10-30 (rate 1.08).
   await page.goto(t.base + '/#/valiutos/perkainojimas');
-  await page.fill('input[type=date]', '2026-10-30'); await page.dispatchEvent('input[type=date]', 'change');
+  await page.fill('input.date-input', '2026-10-30'); await page.dispatchEvent('input.date-input', 'change');
   await page.waitForSelector('text=/Skola tiekėjui: US 1/');
   if (out) await page.screenshot({path: `${out}/fx-revaluation.png`, fullPage: true});
   await page.click('button:text("Perkainoti 2026-10-30 datai")');

@@ -109,8 +109,15 @@ try {
     // The parties and the agreement's number and date are in sight; the day-count basis is folded away.
     for (const label of ['Paskolos davėjas', 'Paskolos gavėjas', 'Sutarties Nr.', 'Sutarties data']) assert.ok(await page.getByLabel(label).isVisible(), label);
     assert.equal(await page.getByLabel('Dienų skaičiavimo bazė').isVisible(), false);
-    // Years of four digits only, in every date field.
-    assert.deepEqual(await page.locator('input[type=date]').evaluateAll((els) => [...new Set(els.map((e) => e.max))]), ['9999-12-31']);
+    // Dates read year-month-day whatever the browser's language, and a year has four digits.
+    assert.equal(await page.locator('input[type=date]').count(), 0);
+    const asOf = page.getByLabel('Skaičiuoti iki (imtinai)');
+    assert.match(await asOf.inputValue(), /^\d{4}-\d{2}-\d{2}$/); assert.equal(await asOf.getAttribute('placeholder'), 'MMMM-MM-DD');
+    await asOf.fill(''); await asOf.pressSequentially('202612310');
+    assert.equal(await asOf.inputValue(), '2026-12-31', 'typed digits get their dashes; nothing fits after the day');
+    await asOf.fill('2026-13-45'); await asOf.blur();
+    assert.equal(await asOf.evaluate((e) => e.validity.valid), false);
+    await page.getByText('Nurodykite, iki kurios dienos skaičiuoti.').waitFor();
     await page.getByText('Papildomi nustatymai').click();
     await page.getByLabel('Dienų skaičiavimo bazė').selectOption('act365');
     await page.getByLabel('Skaičiuoti iki (imtinai)').fill('2026-12-31');
