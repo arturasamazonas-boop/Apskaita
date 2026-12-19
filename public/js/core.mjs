@@ -65,7 +65,21 @@ export function star(content, onclick) {
   if (onclick) { el.classList.add('star-link'); el.addEventListener('click', onclick); el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onclick(e); } }); }
   return el;
 }
-export const clear = (el, ...children) => { el.replaceChildren(); append(el, children); return el; };
+export const clear = (el, ...children) => { el.replaceChildren(); append(el, children); settleTips(el); return el; };
+/** An explanation left deeper in the page (in a filter row, a form) goes to its card's heading, else to the page heading. */
+function settleTips(root) {
+  for (const tp of root.querySelectorAll('[data-tip-block]')) {
+    if (tp.parentElement.closest('h1, h2, h3, h4, summary, label, .field-head, th, td, .banner, .modal')) continue;
+    // The card's own heading; a card without one, or content outside cards, uses the page heading. That heading may
+    // outlive this part of the page (a list redrawn under it), so an earlier copy of the same explanation is replaced.
+    const head = tp.closest('.card')?.querySelector(':scope > h2, :scope > h3') || root.querySelector('.page-head h1') || document.querySelector('main .page-head h1');
+    if (!head || head === tp.parentElement) continue;
+    const key = tp.querySelector('.tip-pop').textContent.slice(0, 80);
+    for (const old of head.querySelectorAll(':scope > [data-tip-block]')) if (old.dataset.tipKey === key) old.remove();
+    tp.dataset.tipKey = key;
+    head.append(' ', tp);
+  }
+}
 
 // ---------------------------------------------------------------- API
 // Test environments live under a path prefix (e.g. /ieva); the server writes it into <meta name="app-base">.
@@ -218,6 +232,17 @@ export function pager(state, reload) {
     h('button', {class: 'btn btn-small', disabled: !state.offset, onclick: () => { state.offset = Math.max(0, state.offset - state.limit); reload(); }}, '‹ Ankstesni'),
     h('span', null, `${state.offset + 1}–${state.offset + state.count}`),
     h('button', {class: 'btn btn-small', disabled: !state.hasMore, onclick: () => { state.offset += state.limit; reload(); }}, 'Kiti ›'));
+}
+/** Marks a form control's value as taken from a source (a document, rekvizitai.lt): ★ beside the label until it is typed over. */
+export function markFromSource(el, text) {
+  const wrap = el.closest('.field'), label = wrap?.querySelector('.field-head > label');
+  if (!label) return;
+  wrap.querySelector('.field-head > .star')?.remove();
+  label.after(star(text));
+  wrap.classList.add('from-doc');
+  el.closest('details:not([open])')?.setAttribute('open', '');
+  const off = () => { wrap.classList.remove('from-doc'); wrap.querySelector('.field-head > .star')?.remove(); el.removeEventListener('input', off); el.removeEventListener('change', off); };
+  el.addEventListener('input', off); el.addEventListener('change', off);
 }
 const filled = (root) => [...root.querySelectorAll('input, textarea')].some((el) => (el.type === 'checkbox' || el.type === 'radio' ? false : !el.dataset.default && !/^(0([.,]0+)?)?$/.test(String(el.value || '').trim())));
 /** Rarely needed fields, folded away under "Daugiau laukų"; opened by itself when one of them already has a value. */

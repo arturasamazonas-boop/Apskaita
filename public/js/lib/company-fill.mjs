@@ -1,6 +1,6 @@
 // "Užpildyti iš rekvizitai.lt": fill company fields from a company page the user opened in their own browser
 // (paste the page text, or use the bookmarklet), plus an EU VIES check of the VAT number.
-import {h, get, modal, toast, guard} from '../core.mjs';
+import {h, get, modal, toast, guard, markFromSource} from '../core.mjs';
 import {parseCompanyText} from './company-parse.mjs';
 
 export const REKVIZITAI_URL = 'https://rekvizitai.vz.lt/';
@@ -14,6 +14,7 @@ export function applyCompany(controls, data) {
     if (!el || !data[k]) continue;
     el.value = data[k];
     el.dispatchEvent(new Event('input', {bubbles: true}));
+    markFromSource(el, 'Reikšmė paimta iš rekvizitai.lt puslapio teksto. Patikrinkite.');
     filled.push(k);
   }
   if (controls.vat_registered && data.vat_code) controls.vat_registered.checked = true;

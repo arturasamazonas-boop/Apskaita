@@ -1,6 +1,6 @@
 // Įmonė iš rekvizitai.lt: landing page of the "→ Apskaita" bookmarklet and the paste flow.
 // The page text travels only inside this browser (URL fragment, never sent to the server); it is parsed here.
-import {h, clear, get, post, put, pageHeader, section, guard, input, field, can, toast, BASE, tip} from '../core.mjs';
+import {h, clear, get, post, put, pageHeader, section, guard, input, field, can, toast, BASE, tip, markFromSource} from '../core.mjs';
 import {parseCompanyText, bookmarklet} from '../lib/company-parse.mjs';
 import {pasteDialog, vatCheckButton, REKVIZITAI_URL} from '../lib/company-fill.mjs';
 
@@ -58,5 +58,6 @@ async function review(main, data, state) {
       h('div', {class: 'form-grid'}, Object.entries(LABELS).map(([k, label]) => field(label, f[k], k === 'vat_code' ? vatCheckButton(f.vat_code) : null))),
       existing ? null : h('div', {class: 'filters'}, h('label', {class: 'check'}, supplier, ' Tiekėjas'), h('label', {class: 'check'}, customer, ' Pirkėjas')),
       matchBox, h('div', {class: 'actions'}, actions)));
+  for (const [k, el] of Object.entries(f)) if (data[k]) markFromSource(el, 'Reikšmė paimta iš rekvizitai.lt puslapio teksto. Patikrinkite.');
   if (data.vat_code) f.vat_code.parentElement.querySelector('.vat-check button')?.click();
 }

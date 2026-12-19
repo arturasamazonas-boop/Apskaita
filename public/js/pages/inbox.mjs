@@ -1,5 +1,5 @@
 // Dokumentų dėžutė: drag & drop upload with progress, status queues, filters, bulk approval of selected ready documents.
-import {h, clear, get, post, upload, pageHeader, table, badge, STATUS, eur, date, toast, showError, guard, select, input, field, pager, debounce, can, confirmDialog} from '../core.mjs';
+import {h, clear, get, post, upload, pageHeader, table, badge, STATUS, eur, date, toast, showError, guard, select, input, field, pager, debounce, can, confirmDialog, tipHere} from '../core.mjs';
 
 export async function render(main, rest, state) {
   if (rest[0]) return (await import('./review.mjs')).render(main, rest, state);
@@ -17,7 +17,7 @@ export async function render(main, rest, state) {
     ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'),
     ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); send([...e.dataTransfer.files]); }},
   h('strong', null, 'Nutempkite sąskaitas čia arba spauskite, kad pasirinktumėte'),
-  h('span', {id: 'formats', class: 'hint'}, `Palaikoma: ${Object.values(formats.invoice).join(', ')}. Galima keli failai vienu metu.`), fileInput);
+  h('span', {id: 'formats', class: 'hint'}, 'Galima keli failai vienu metu. ', tipHere(`Palaikoma: ${Object.values(formats.invoice).join(', ')}.`)), fileInput);
 
   async function send(files) {
     if (!can(state.user, 'write')) return toast('Neturite teisės įkelti.', 'error');

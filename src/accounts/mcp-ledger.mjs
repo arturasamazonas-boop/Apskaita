@@ -139,6 +139,27 @@ The same file attached twice is recognised and not added again. A registered doc
       required: ['company', 'document_id', 'file_name'], additionalProperties: false},
     annotations: {readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false}},
 
+  {name: 'list_advances', title: 'Avansai',
+    description: 'Advances and overpayments that were registered when a bank transaction was reconciled (type "advance") and are not yet fully applied to an invoice: whose they are, the amount left, the bank transaction they came from. advance_id is for apply_advance.',
+    inputSchema: {type: 'object', properties: {company: companyArg}, required: ['company'], additionalProperties: false}, annotations: {readOnlyHint: true, openWorldHint: false}},
+
+  {name: 'apply_advance', title: 'Avanso pritaikymas sąskaitai',
+    description: 'WRITES TO THE LEDGER. Applies an advance (list_advances) to a registered invoice of the same counterparty side – money received in advance to a sales invoice, money paid in advance to a purchase invoice: the invoice is paid by that amount and the advance account is reduced (the entry is dated the later of the invoice date and the payment date). Leave "amount" out to apply as much as the advance and the invoice allow. Refused in a locked period. Applying when the invoice is already paid or the advance is used up does nothing and says so. An applied advance cannot be taken back through the connector – a wrong one is corrected with an adjustment entry.',
+    inputSchema: {type: 'object', properties: {company: companyArg, advance_id: {type: 'string'}, invoice_id: {type: 'string', description: 'From list_open_invoices.'}, amount: {type: 'string', description: 'Positive; default – the most that fits.'}}, required: ['company', 'advance_id', 'invoice_id'], additionalProperties: false},
+    annotations: {readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false}},
+
+  {name: 'year_end_status', title: 'Metų uždarymo būsena',
+    description: 'Where the closing of a financial year stands: the result of the year (profit positive), the income and expense accounts that still have balances, whether the closing entry is posted and whether the result has been moved to retained earnings. Does not write anything.',
+    inputSchema: {type: 'object', properties: {company: companyArg, year: {type: 'integer', description: 'The financial year, e.g. 2025.'}}, required: ['company', 'year'], additionalProperties: false}, annotations: {readOnlyHint: true, openWorldHint: false}},
+
+  {name: 'close_year', title: 'Metų uždarymas',
+    description: `WRITES TO THE LEDGER. Closes a financial year the way the program's "Metų uždarymas" page does – use this, not post_journal_entry, so that the program itself treats the year as closed (reports then separate closing entries from the year's turnover).
+– step "close": one entry dated 31 December brings every income and expense account (classes 5 and 6) to zero and puts the result into the current-year result account;
+– step "transfer": dated 1 January of the next year, moves that result to retained earnings. Do it after "close", when the owners have approved the financial statements.
+Do it only when all documents and bank transactions of the year are registered – check year_end_status and trial_balance first. A step already done does nothing and says so. An entry posted later in the closed year is picked up by running "close" (and "transfer") again. Either step is taken back with reverse_journal_entry.`,
+    inputSchema: {type: 'object', properties: {company: companyArg, year: {type: 'integer'}, step: {type: 'string', enum: ['close', 'transfer']}}, required: ['company', 'year', 'step'], additionalProperties: false},
+    annotations: {readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false}},
+
   {name: 'list_journal_entries', title: 'Žurnalo įrašai',
     description: 'Journal entries of the general ledger, newest first, each with its lines, its source (invoice, bank, manual…), who made it (via "ai_connector" – made through this connector) and whether it has been reversed. Filter by period and by account.',
     inputSchema: {type: 'object', properties: {company: companyArg, from: {type: 'string', description: 'YYYY-MM-DD'}, to: {type: 'string', description: 'YYYY-MM-DD'}, account: {type: 'string', description: 'Only entries that touch this account.'}, limit: {type: 'integer', minimum: 1, maximum: 200}, offset: {type: 'integer', minimum: 0}},
@@ -150,7 +171,7 @@ The same file attached twice is recognised and not added again. A registered doc
     annotations: {readOnlyHint: true, openWorldHint: false}},
 ];
 
-export const LEDGER_WRITES = ['approve_draft', 'undo_invoice_approval', 'post_journal_entry', 'reverse_journal_entry', 'reconcile_bank_transaction', 'undo_bank_reconciliation'];
+export const LEDGER_WRITES = ['approve_draft', 'undo_invoice_approval', 'post_journal_entry', 'reverse_journal_entry', 'reconcile_bank_transaction', 'undo_bank_reconciliation', 'apply_advance', 'close_year'];
 
 export function ledgerTools({pool, config, call, resolve, member, audit, fail, now = () => new Date(), uploadMinutes = 15}) {
   const amount = (v, what, {positive = false} = {}) => {
@@ -526,6 +547,63 @@ export function ledgerTools({pool, config, call, resolve, member, audit, fail, n
         changed: `Banko operacijos ${day(t.booking_date)} ${t.amount} ${t.currency} sudengimas atšauktas: įrašas #${r.reversedEntries.join(', #')} atšauktas storno įrašu #${r.reversalEntries.join(', #')}, operacija grįžo į nesudengtas, jos sąskaitos vėl neapmokėtos.`, url};
     },
 
+    async list_advances(user, a, origin) {
+      const {c, row} = await open(user, a);
+      const rows = await api(user, row, 'GET', '/api/bank/advances');
+      return {company: c.slug, advances: rows.map((x) => ({advance_id: String(x.id), kind: x.kind, direction: Number(x.amount) < 0 ? 'paid by the company' : 'received by the company', counterparty: x.counterparty_name || x.payer || '', date: day(x.booking_date),
+        amount: two(String(x.amount).replace('-', '')), left: two(String(x.remaining).replace('-', '')), transaction_id: String(x.transaction_id), purpose: x.reference || ''})), url: `${origin}${c.url}#/bankas/avansai`};
+    },
+
+    async apply_advance(user, a, origin) {
+      const {c, row} = await openToWrite(user, a);
+      const advId = id(a.advance_id, 'advance_id'), invoiceId = id(a.invoice_id, 'invoice_id');
+      const url = `${origin}${c.url}#/bankas/avansai`;
+      const inv = await tryApi(user, row, 'GET', `/api/invoices/${invoiceId}`);
+      if (!inv) fail(`Sąskaita #${invoiceId} nerasta (žr. list_open_invoices).`);
+      const number = `${inv.series || ''} ${inv.number || ''}`.trim();
+      const adv = (await api(user, row, 'GET', '/api/bank/advances')).find((x) => String(x.id) === advId);
+      // Nothing left on one side: the application was made before (or is not needed) – nothing is posted.
+      if (cents(two(inv.balance?.outstanding ?? '0')) === 0n) return {company: c.slug, applied: false, already_applied: true, message: `Sąskaita ${number} jau visa apmokėta – nieko neįrašyta.`, url};
+      if (!adv) return {company: c.slug, applied: false, already_applied: true, message: `Avansas #${advId} jau visas pritaikytas arba tokio nėra (žr. list_advances) – nieko neįrašyta.`, url};
+      // Without an amount: as much as both the advance and the invoice allow.
+      const abs = (v) => { const x = cents(two(v)); return x < 0n ? -x : x; };
+      const most = abs(adv.remaining) < abs(inv.balance.outstanding) ? abs(adv.remaining) : abs(inv.balance.outstanding);
+      const body = {invoiceId, amount: a.amount === undefined || a.amount === '' ? fromCents(most) : amount(a.amount, 'Suma', {positive: true})};
+      const r = await api(user, row, 'POST', `/api/bank/advances/${advId}/apply`, body);
+      const after = await api(user, row, 'GET', `/api/invoices/${invoiceId}`);
+      await audit(pool, user.id, 'mcp.advance_apply', c.id, {advanceId: advId, invoiceId, journalEntryId: String(r.journalEntryId)});
+      return {company: c.slug, applied: true, journal_entry_id: String(r.journalEntryId), advance_left: two(r.remaining), invoice_unpaid: two(after.balance?.outstanding ?? '0'),
+        changed: `Avansas pritaikytas sąskaitai ${number} ir įrašytas į didžiąją knygą (įrašas #${r.journalEntryId}). Avanso likutis ${two(r.remaining)}, sąskaitos neapmokėta ${two(after.balance?.outstanding ?? '0')}.`, url};
+    },
+
+    // ---------------------------------------------------------------- year end
+    async year_end_status(user, a, origin) {
+      const {c, row} = await open(user, a);
+      return yearState(c, await api(user, row, 'GET', `/api/year-end?year=${year(a.year)}`), origin);
+    },
+
+    async close_year(user, a, origin) {
+      const {c, row} = await openToWrite(user, a);
+      const y = year(a.year), url = `${origin}${c.url}#/metu-uzdarymas`;
+      const st = await api(user, row, 'GET', `/api/year-end?year=${y}`);
+      if (a.step === 'close') {
+        if (!st.open) return {...yearState(c, st, origin), done: false, already_done: true, message: st.closing ? `${y} m. pajamų ir sąnaudų sąskaitos jau uždarytos (įrašas #${st.closing.id}) – nieko neįrašyta.` : `${y} m. pajamų ir sąnaudų sąskaitose likučių nėra – uždaryti nėra ko.`};
+        const r = await api(user, row, 'POST', '/api/year-end/close', {year: y});
+        await audit(pool, user.id, 'mcp.year_close', c.id, {year: y, entryId: r.entryId, result: r.result});
+        return {...yearState(c, await api(user, row, 'GET', `/api/year-end?year=${y}`), origin), done: true, journal_entry_id: r.entryId,
+          changed: `${y} m. pajamų ir sąnaudų sąskaitos uždarytos ${y}-12-31 įrašu #${r.entryId}; metų rezultatas ${r.result} (${Number(r.result) < 0 ? 'nuostolis' : 'pelnas'}) – sąskaitoje ${st.currentAccount}.`, url};
+      }
+      if (a.step === 'transfer') {
+        if (st.open) fail(`Pirmiausia uždarykite ${y} m. pajamų ir sąnaudų sąskaitas (step "close"). Nieko neįrašyta.`);
+        if (cents(two(st.remaining341)) === 0n) return {...yearState(c, st, origin), done: false, already_done: true, message: st.transfer ? `${y} m. rezultatas į sąskaitą ${st.retainedAccount} jau perkeltas (įrašas #${st.transfer.id}) – nieko neįrašyta.` : `Sąskaitoje ${st.currentAccount} likučio nėra – perkelti nėra ko.`};
+        const r = await api(user, row, 'POST', '/api/year-end/transfer', {year: y});
+        await audit(pool, user.id, 'mcp.year_transfer', c.id, {year: y, entryId: r.entryId, amount: r.amount});
+        return {...yearState(c, await api(user, row, 'GET', `/api/year-end?year=${y}`), origin), done: true, journal_entry_id: r.entryId,
+          changed: `${y} m. rezultatas ${r.amount} perkeltas iš ${st.currentAccount} į ${st.retainedAccount} ${y + 1}-01-01 įrašu #${r.entryId}${r.supplementary ? ' (papildomas perkėlimas po vėlesnio įrašo)' : ''}.`, url};
+      }
+      return fail('„step“: "close" arba "transfer".');
+    },
+
     // ---------------------------------------------------------------- the original of an existing document
     async attach_file_to_document(user, a, origin) {
       const {c, row} = await open(user, a);
@@ -551,6 +629,14 @@ export function ledgerTools({pool, config, call, resolve, member, audit, fail, n
         note: 'The address works once. The file is attached to this document – no new inbox entry is made. Do not show the address to anyone else.'};
     },
   };
+
+  const year = (v) => { const y = Number(v); if (!Number.isInteger(y) || y < 2000 || y > 2100) fail('Nurodykite metus („year“), pvz. 2025.'); return y; };
+  function yearState(c, st, origin) {
+    return {company: c.slug, year: st.year, result: two(st.result), result_is: Number(st.result) < 0 ? 'loss' : 'profit',
+      income_and_expense_accounts_open: st.accounts.length, ...(st.accounts.length && {open_accounts: st.accounts.slice(0, 60).map((x) => ({code: x.code, name: x.name, balance: two(x.bal)}))}),
+      closed: !st.open && !!st.closing, ...(st.closing && {closing_entry_id: String(st.closing.id)}), result_transferred: !!st.transfer && cents(two(st.remaining341)) === 0n, ...(st.transfer && {transfer_entry_id: String(st.transfer.id)}),
+      current_result_account: st.currentAccount, retained_earnings_account: st.retainedAccount, left_in_current_result_account: two(st.remaining341), url: `${origin}${c.url}#/metu-uzdarymas`};
+  }
 
   /** Attaches the file as the document's original; the same bytes are not attached twice. */
   async function attach(user, c, row, d, file, origin, via) {

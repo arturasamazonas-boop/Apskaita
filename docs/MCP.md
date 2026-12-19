@@ -39,13 +39,15 @@ Per jungtį galima vesti visą įmonės apskaitą neatidarant programos lango: s
 | `delete_draft` | Pašalina nereikalingą juodraštį iš dėžutės (failai ir istorija lieka archyve) |
 | `attach_file_to_document` | Prisega originalų failą prie jau esamo juodraščio ar dokumento – naujas dėžutės įrašas neatsiranda |
 
-**Didžioji knyga** – šie šeši įrankiai į ją **rašo**; tai parašyta ir kiekvieno jų aprašyme
+**Didžioji knyga** – šie aštuoni įrankiai į ją **rašo**; tai parašyta ir kiekvieno jų aprašyme
 
 | Įrankis | Ką daro | Kaip atšaukti |
 |---|---|---|
 | `approve_draft` | Patvirtina juodraštį taip pat, kaip mygtukas „Patvirtinti“: sąskaita patenka į registrą ir į didžiąją knygą. Jei liko klaidų – nepatvirtina ir grąžina jų sąrašą | `undo_invoice_approval` |
 | `post_journal_entry` | Laisvas įrašas: data, aprašymas, debeto ir kredito eilutės (sąskaita, suma, pasirinktinai kontrahentas). Nesubalansuotas įrašas atmetamas | `reverse_journal_entry` |
 | `reconcile_bank_transaction` | Sudengia banko operaciją: su patvirtinta sąskaita (viena ar keliomis), tiesiai į sąskaitą be dokumento (banko mokestis, kapitalo įnašas, paskola), kaip avansą ar pervedimą tarp savų sąskaitų | `undo_bank_reconciliation` |
+| `apply_advance` | Pritaiko anksčiau užregistruotą avansą vėliau gautai ar išrašytai sąskaitai (tiek, kiek telpa, arba nurodytą sumą) | koregavimo įrašu |
+| `close_year` | Metų uždarymas programos būdu: `close` – 5 ir 6 klasės sąskaitos uždaromos gruodžio 31 d. įrašu, `transfer` – rezultatas perkeliamas į nepaskirstytąjį pelną sausio 1 d. | `reverse_journal_entry` |
 | `undo_invoice_approval` | Pirkimo sąskaita išimama iš registro ir grįžta į dėžutę kaip juodraštis; programoje išrašyta pardavimo sąskaita anuliuojama (numeris lieka) | – |
 | `reverse_journal_entry` | Storno: veidrodinis įrašas, abu lieka žurnale | – |
 | `undo_bank_reconciliation` | Banko įrašas atšaukiamas storno įrašu, operacija grįžta į nesudengtas, sąskaita vėl neapmokėta | – |
@@ -56,6 +58,8 @@ Per jungtį galima vesti visą įmonės apskaitą neatidarant programos lango: s
 |---|---|
 | `list_open_invoices` | Neapmokėtos sąskaitos su likučiais – su kuo sudengti mokėjimą |
 | `get_bank_transaction` | Viena banko operacija: programos pasiūlymas, o jei sudengta – kaip įrašyta |
+| `list_advances` | Dar nepritaikyti avansai ir permokos su likučiais |
+| `year_end_status` | Metų uždarymo būsena: rezultatas, dar neuždarytos sąskaitos, ar rezultatas perkeltas |
 | `list_journal_entries` | Žurnalo įrašai su eilutėmis, šaltiniu, kas įvedė ir ar atšauktas |
 | `trial_balance` | Bandomasis balansas už laikotarpį: pradinis likutis, apyvartos, galutinis likutis |
 
@@ -79,7 +83,7 @@ Per jungtį galima vesti visą įmonės apskaitą neatidarant programos lango: s
 - **Kiekvienas atsakymas pasako, kas pasikeitė,** ir duoda nuorodą į tą vietą programoje.
 - **Kiekvieną įrašą galima atšaukti** programos būdu (lentelė aukščiau), ir atšaukimas lieka matomas: storno įrašas žurnale arba pašalinti duomenys audito žurnale.
 
-Ko atšaukti negalima: sudengimo, kurio avansas jau pritaikytas sąskaitai (skirtumas įforminamas koregavimo įrašu), ir sąskaitos, kurios PVM deklaracija pažymėta kaip pateikta (pirma nuimama pateikimo žyma mokesčių kalendoriuje).
+Ko atšaukti negalima: avanso pritaikymo ir sudengimo, kurio avansas jau pritaikytas sąskaitai (skirtumas įforminamas koregavimo įrašu), ir sąskaitos, kurios PVM deklaracija pažymėta kaip pateikta (pirma nuimama pateikimo žyma mokesčių kalendoriuje).
 
 Sudengimo atšaukimas yra ir programoje: banko operacijos lange, prie patvirtintų paskirstymų – mygtukas „Atšaukti sudengimą“.
 

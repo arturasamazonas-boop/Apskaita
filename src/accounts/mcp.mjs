@@ -37,10 +37,12 @@ Filing
 - When you hold the file itself and can run shell commands that reach this server's host, prefer request_file_upload: it gives a one-time address to send the original file to, and the program reads it with its own reader and keeps the original. Otherwise read the document yourself and use the tools below.
 - An invoice: call create_invoice_draft, then attach_file_to_document with the same document_id to keep the original with it (not request_file_upload – that would make a second inbox entry).
 Bookkeeping
-- These tools WRITE TO THE GENERAL LEDGER: approve_draft, post_journal_entry, reconcile_bank_transaction, and the three that take them back – undo_invoice_approval, reverse_journal_entry, undo_bank_reconciliation. All other tools read, file documents or change drafts, and post nothing.
+- These tools WRITE TO THE GENERAL LEDGER: approve_draft, post_journal_entry, reconcile_bank_transaction, apply_advance, close_year, and the three that take entries back – undo_invoice_approval, reverse_journal_entry, undo_bank_reconciliation. All other tools read, file documents or change drafts, and post nothing.
 - A draft: get_draft shows its lines and the problems that block approval; choose accounts from list_accounts (never invent a code) with update_draft; then approve_draft. If problems are left, nothing is approved and they are listed.
 - A bank transaction: get_bank_transaction, then reconcile_bank_transaction – with a registered invoice (list_open_invoices), or straight to a ledger account when there is no document (bank fee, capital contribution, loan). Approve the invoice first, then reconcile its payment.
-- A free entry (opening balances, year-end, corrections): post_journal_entry. Money that passed through the bank is reconciled, not posted by hand – otherwise it is counted twice.
+- Money received or paid before the invoice exists is reconciled as an advance; when the invoice is registered, apply_advance settles it (list_advances).
+- The end of a financial year: year_end_status, then close_year (not a free entry – the program must know the year is closed).
+- A free entry (opening balances, corrections): post_journal_entry. Money that passed through the bank is reconciled, not posted by hand – otherwise it is counted twice.
 - Check the result: trial_balance and list_journal_entries; the bank account's closing balance must equal the statement's.
 - The rules are the program's own: the person's role in the company, locked periods, balanced entries, duplicate checks. A refusal says why – report it, do not work around it.
 - Repeating a call is safe: nothing is posted twice (the answer says "already …").
@@ -480,7 +482,7 @@ export function createMcp({pool, config, oauth, companiesOf, membership, appFor,
     switch (m.method) {
       case 'initialize': {
         const asked = m.params?.protocolVersion;
-        return reply({protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0], capabilities: {tools: {listChanged: false}}, serverInfo: {name: 'apskaita', title: 'Apskaita', version: '1.1.0'}, instructions: INSTRUCTIONS});
+        return reply({protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0], capabilities: {tools: {listChanged: false}}, serverInfo: {name: 'apskaita', title: 'Apskaita', version: '1.2.0'}, instructions: INSTRUCTIONS});
       }
       case 'ping': return reply({});
       case 'tools/list': return reply({tools: ALL_TOOLS});

@@ -26,6 +26,10 @@ try {
   await popup.waitForSelector('.vat-result.pos');
   assert.equal(await popup.inputValue('main input >> nth=0'), 'UAB „Energitech“');
   assert.ok(!popup.url().includes('d='), 'page text removed from the URL');
+  // Values taken from the rekvizitai.lt page are marked with a ★ until typed over.
+  assert.ok(await popup.locator('.field.from-doc .star').count() >= 3);
+  await popup.locator('.field.from-doc input').last().fill('pataisyta');
+  assert.equal(await popup.locator('.field:has(input:focus) .star').count(), 0);
   await shot(popup, '2-review.png');
   await popup.click('button:text("Sukurti pirkėją / tiekėją")'); await popup.waitForSelector('h1:has-text("Pirkėjai / Tiekėjai")');
   await popup.getByText('306988664').waitFor();

@@ -177,7 +177,7 @@ async function importView(main, state) {
       }}, 'Importuoti') : null));
   };
   clear(main, pageHeader('Bankas ir mokėjimai'), tabs('importas'),
-    section('Išrašo failas', h('ul', {class: 'hint'}, Object.entries(formats).map(([k, v]) => h('li', null, h('strong', null, k.toUpperCase()), ': ', v))),
+    section('Išrašo failas', tip(h('ul', null, Object.entries(formats).map(([k, v]) => h('li', null, h('strong', null, k.toUpperCase()), ': ', v)))),
       h('div', {class: 'form-grid'}, field('Failas', fileIn), field('Banko sąskaita', acc), field('Pradinis likutis', opening), field('Galutinis likutis', closing)),
       h('button', {class: 'btn btn-primary', onclick: async () => {
         if (!fileIn.files[0]) return toast('Pasirinkite failą.', 'error');

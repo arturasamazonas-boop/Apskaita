@@ -21,9 +21,11 @@ async function state(db, year) {
   const roles = await roleAccounts(db);
   const cur = roles.current_result || '341', retained = roles.retained_earnings || '342';
   const b341 = money.norm((await db.query(`SELECT coalesce(sum(l.debit - l.credit),0) AS v FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id WHERE l.account_code = $2 AND e.entry_date <= $1`, [to, cur])).rows[0].v);
-  // What is still in 341 after this year's transfers (a late adjustment after the transfer leaves a remainder).
+  // What is still in 341 after this year's transfers (a late adjustment after the transfer leaves a remainder;
+  // a transfer that was reversed counts with its reversal, so that it can be made again).
   const left = money.norm((await db.query(`SELECT coalesce(sum(l.debit - l.credit),0) AS v FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id
-    WHERE l.account_code = $3 AND (e.entry_date <= $1 OR (e.source_type = 'year_transfer' AND e.source_id = $2))`, [to, String(year), cur])).rows[0].v);
+    WHERE l.account_code = $3 AND (e.entry_date <= $1 OR (e.source_type = 'year_transfer' AND e.source_id = $2)
+      OR e.reverses_entry_id IN (SELECT t.id FROM journal_entries t WHERE t.source_type = 'year_transfer' AND t.source_id = $2))`, [to, String(year), cur])).rows[0].v);
   return {year, result, accounts, open: accounts.length > 0, closing: await live('year_close'), transfer: await live('year_transfer'), balance341: money.neg(b341), remaining341: money.neg(left), currentAccount: cur, retainedAccount: retained};
 }
 

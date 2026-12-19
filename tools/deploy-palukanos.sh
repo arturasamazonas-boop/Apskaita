@@ -35,7 +35,8 @@ if [ -n "${FTP_HOST_OVERRIDE:-}" ]; then
   FTP_HOST="$FTP_HOST_OVERRIDE"
 fi
 : "${FTP_HOST:?Trūksta FTP prisijungimo: repozitorijoje nėra paslapties FTP (arba FTP_HOST, FTP_USER, FTP_PASSWORD)}" "${FTP_USER:?Trūksta FTP_USER}" "${FTP_PASSWORD:?Trūksta FTP_PASSWORD}"
-[[ "$DIR" == /* && "$DIR" != *..* ]] || { echo "FTP_DIR turi būti pilnas kelias, pvz. /domains/htt.lt/public_html"; exit 1; }
+# FTP_DIR „/“ – kai FTP paskyra prisijungusi iškart yra svetainės aplanke.
+[[ ( -z "$DIR" || "$DIR" == /* ) && "$DIR" != *..* ]] || { echo "FTP_DIR turi būti pilnas kelias, pvz. /domains/htt.lt/public_html, arba /"; exit 1; }
 
 # Ar FTP serverio vardas egzistuoja – kad klaida būtų aiški, o ne „timeout“.
 python3 - "${SITE#*://}" "$FTP_HOST" <<'PY' || exit 1
