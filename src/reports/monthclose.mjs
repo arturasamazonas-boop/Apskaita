@@ -3,6 +3,7 @@ import {money} from '../lib/money.mjs';
 import {roleAccounts} from '../ledger/ledger.mjs';
 import {cogsGaps} from './reports.mjs';
 import {taxCalendar} from '../tax/calendar.mjs';
+import {invoiceBalances} from '../ledger/balances.mjs';
 
 const OPEN_TX = `('unmatched','proposed','needs_review')`;
 const addMonth = (p) => { const [y, m] = p.split('-').map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`; };
@@ -52,6 +53,17 @@ export async function monthClose(db, {period, today}) {
   }
   const cash = await bal('272', to);
   if (money.sign(cash) < 0) add('Kasa', 'error', 'Neigiamas kasos likutis', `Kasos (272) likutis ${to}: ${lt(cash)} EUR.`, '#/kasa/knyga');
+
+  // 2a. Sub-ledgers against their control accounts: the invoice registers must add up to the ledger.
+  for (const [register, role, name, link] of [['sales', 'receivable', 'Pirkėjų skolos', '#/ataskaitos/gautinos'], ['purchase', 'payable', 'Skolos tiekėjams', '#/ataskaitos/moketinos']]) {
+    if (!roles[role]) continue;
+    const open = await invoiceBalances(db, {register, asOf: to, openOnly: true, limit: 1000000});
+    const registerTotal = money.sum(open.map((r) => r.outstanding));
+    const dk = await bal(roles[role], to);
+    const ledger = register === 'sales' ? dk : money.neg(dk);
+    if (money.eq(ledger, registerTotal)) add('Duomenų patikra', 'ok', `${name} sutampa su DK`, `Neapmokėtų sąskaitų likučiai ${to}: ${lt(registerTotal)} EUR – tiek pat ir DK sąskaitoje ${roles[role]}.`, link);
+    else add('Duomenų patikra', 'info', `${name} nesutampa su DK`, `Neapmokėtų sąskaitų likučiai ${to}: ${lt(registerTotal)} EUR, DK sąskaitos ${roles[role]} likutis ${lt(ledger)} EUR (skirtumas ${lt(money.sub(ledger, registerTotal))} EUR). Dažniausia priežastis – rankinis įrašas skolų sąskaitoje arba pradiniai likučiai be sąskaitų.`, `#/ataskaitos/knyga?account=${roles[role]}&to=${to}`);
+  }
 
   // 3. Month-end entries.
   const assets = await one(`SELECT count(*) AS n FROM fixed_assets WHERE status='active' AND depreciation_start <= $1`, [period]);
