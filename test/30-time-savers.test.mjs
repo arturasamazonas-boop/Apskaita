@@ -100,6 +100,18 @@ test('month close: open bank items and a missing payroll are listed; locking wor
   const find = (re) => d.items.find((i) => re.test(i.title));
   assert.ok(find(/PVM už 2026-09/), JSON.stringify(d.items));
   assert.ok(d.items.every((i) => ['error', 'warn', 'info', 'ok'].includes(i.level)));
+  // Sub-ledger against the control account: equal at first, a manual entry on the payables account is pointed out.
+  const check = (x) => x.items.filter((i) => i.group === 'Duomenų patikra');
+  assert.equal(check(d).length, 2);
+  assert.equal(check(d).find((i) => /tiekėjams/.test(i.title)).level, 'ok', JSON.stringify(check(d)));
+  const pay = (await t.app.pool.query(`SELECT code FROM accounts WHERE system_role='payable'`)).rows[0].code;
+  const man = await admin.post('/api/journal', {date: '2026-09-15', description: 'Rankinis įrašas skolų sąskaitoje', lines: [{account: pay, debit: '12.34'}, {account: '272', credit: '12.34'}]});
+  assert.equal(man.status, 200, JSON.stringify(man.body));
+  const d2 = check((await acc.get('/api/month-close?period=2026-09')).body);
+  assert.match(d2.find((i) => /tiekėjams/.test(i.title)).title, /nesutampa/);
+  assert.match(d2.find((i) => /tiekėjams/.test(i.title)).message, /12,34/);
+  assert.equal(d2.find((i) => /tiekėjams/.test(i.title)).level, 'info');
+  assert.deepEqual(d2.find((i) => /Pirkėjų/.test(i.title)), check(d).find((i) => /Pirkėjų/.test(i.title)));
   const aug = (await acc.get('/api/month-close?period=2026-08')).body;
   assert.ok(aug.items.some((i) => i.title === 'Banko operacijos suderintos'), JSON.stringify(aug.items));
   const lock = await admin.post('/api/settings/lock-period', {lockedThrough: '2026-08-31', note: 'Mėnesio uždarymas 2026-08'});
