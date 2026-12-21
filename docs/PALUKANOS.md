@@ -51,3 +51,32 @@ Skaičiuoklė – vien statiniai failai, todėl ta pati veikia ir ne programos s
 - Įkėlimas – GitHub veiksmas „Skaičiuoklė į htt.lt/palukanos“ (`.github/workflows/palukanos-htt-lt.yml`, `tools/deploy-palukanos.sh`): ranka (`check` – tik parodo katalogą, `deploy`, galima „tik parodyti“) ir automatiškai, kai `main` šakoje pasikeičia skaičiuoklės failai. Įkeliama tik į `<svetainės katalogas>/palukanos`; kiti svetainės failai neliečiami, serveryje nieko netrinama.
 - Prisijungimas: repozitorijos paslaptis `FTP` (`ftp://vartotojas:slaptažodis@serveris`) arba `FTP_HOST`, `FTP_USER`, `FTP_PASSWORD`; kintamasis `FTP_DIR` – htt.lt svetainės katalogas FTP paskyroje (numatytas `/domains/htt.lt/public_html`). Kol paslapties nėra, veiksmas tik įspėja ir nieko nekelia.
 - Testas: `test/45-palukanos-static.test.mjs`.
+
+## Dienų skaičiavimas pagal sutartį
+
+Sutarties skaitytuvas (`src/loans/contract-parser.mjs`) randa ir pažymi ★:
+
+- ar įskaičiuojama **pinigų išmokėjimo diena** („nuo kitos dienos po išmokėjimo“, „išmokėjimo dienos (imtinai)“);
+- ar įskaičiuojama **grąžinimo diena** („iki grąžinimo dienos (neįskaitytinai)“, „grąžinimo diena įskaičiuojama“);
+- datą, **nuo kurios skaičiuojamos palūkanos**, jei sutartis ją nurodo;
+- **palūkanų mokėjimo tvarką**: kas mėnesį / ketvirtį / metus arba kartu su paskolos grąžinimu, ir iki kurios mėnesio dienos.
+
+Jei sutartis apie tai nieko nesako, laukai lieka numatytieji (abi dienos įskaičiuojamos) ir be žvaigždutės. Nustatymai
+yra „Papildomi nustatymai“ skiltyje; jos antraštėje visada parašyta, kas taikoma. Kai nurodytas mokėjimo dažnumas,
+rezultate atsiranda lentelė „Palūkanos pagal mokėjimo laikotarpius“ su mokėjimo terminais.
+
+Skaičiavimas (`src/loans/interest.mjs`): `includeFirstDay`, `includeLastDay`, `interestFrom`.
+
+## Banko išrašas
+
+3 žingsnyje galima įkelti banko išrašą (XML camt.053, CSV, XLSX, MT940 arba PDF su tekstu). Jis perskaitomas tame pačiame
+puslapyje (`src/loans/statement.mjs`, be priklausomybių) ir niekur nesiunčiamas. Iš išrašo atrenkamos operacijos su kita
+paskolos šalimi (pagal 2 žingsnio pavadinimus), pagal sutarties numerį arba žodžius „paskola“, „palūkanos“ paskirtyje:
+
+- pinigų gavimas / išmokėjimas, paskolos grąžinimas, palūkanų mokėjimas – pagal kryptį ir paskirtį;
+- kieno sąskaitos išrašas (davėjo ar gavėjo), nustatoma pagal tai, kuri šalis minima operacijose; galima pakeisti;
+- operacijos su ta pačia įmone, kuriose paskola nepaminėta (pvz. sąskaitų apmokėjimai), rodomos nepažymėtos;
+- mokėjimas „paskola ir palūkanos“ viena suma pažymimas – jį reikia išskaidyti ranka.
+
+Pažymėtos eilutės perkeliamos į „Pinigų judėjimą“ ir pakeičia iš sutarties spėtą išmokėjimo datą tikrąja. PDF išrašai
+skaitomi apytiksliai (eilutė su data ir suma) – visada patikrinti; tiksliausias yra XML arba CSV eksportas.

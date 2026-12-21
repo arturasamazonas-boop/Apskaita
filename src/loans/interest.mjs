@@ -1,5 +1,7 @@
 // Palūkanų skaičiavimas. Interest accrues on the outstanding principal day by day:
-//  - from the day the money arrived (išmokėjimo / pinigų įkritimo diena), never from the signing date;
+//  - from the day the money arrived (išmokėjimo / pinigų įkritimo diena), never from the signing date; when the
+//    agreement leaves the payout day out (`includeFirstDay: false`), from the day after it;
+//  - never before `interestFrom`, when the agreement names a day interest starts on;
 //  - a repayment stops interest on the repaid part from the next day when `includeLastDay` is set
 //    (the repayment day is charged), otherwise from the repayment day itself;
 //  - the calculation runs to `asOf`, which is likewise included only when `includeLastDay` is set;
@@ -47,7 +49,7 @@ function pieces(a, b, basis) {
  * events: [{date, kind: 'disbursement'|'repayment'|'rate_change'|'interest_payment', amount?, rate?}]
  * Returns periods [{from, to (inclusive), days, balance, rate, basisDays, interest}], total, paid, due, balance.
  */
-export function calcInterest({events = [], rate, basis = 'act365', asOf, includeLastDay = false, includeEndDay = includeLastDay}) {
+export function calcInterest({events = [], rate, basis = 'act365', asOf, includeLastDay = false, includeEndDay = includeLastDay, includeFirstDay = true, interestFrom = null}) {
   // includeLastDay: a repayment day still earns interest on the repaid amount. includeEndDay: the "to" date itself
   // earns interest (always for ledger accruals – the last day of the month belongs to that month).
   const end = toDay(asOf) + (includeEndDay ? 1 : 0);
@@ -55,7 +57,7 @@ export function calcInterest({events = [], rate, basis = 'act365', asOf, include
   let paid = 0n;
   for (const e of events) {
     const d = toDay(e.date);
-    if (e.kind === 'disbursement') changes.push({at: d, dBal: toUnits(e.amount, 2)});
+    if (e.kind === 'disbursement') changes.push({at: d + (includeFirstDay ? 0 : 1), dBal: toUnits(e.amount, 2)});
     else if (e.kind === 'repayment') changes.push({at: d + (includeLastDay ? 1 : 0), dBal: -toUnits(e.amount, 2), repayDay: d});
     else if (e.kind === 'rate_change') changes.push({at: d, rate: toUnits(e.rate, 4)});
     else if (e.kind === 'interest_payment') { if (d <= toDay(asOf)) paid += toUnits(e.amount, 2); }
@@ -67,7 +69,9 @@ export function calcInterest({events = [], rate, basis = 'act365', asOf, include
   const firstMoney = changes.find((c) => c.dBal !== undefined && c.dBal > 0n)?.at;
   let bal = 0n, r = toUnits(rate ?? '0', 4), micro = 0n;
   const periods = [], issues = [];
+  const startDay = interestFrom ? toDay(interestFrom) : null;
   const flush = (a, b) => {
+    if (startDay !== null && a < startDay) a = startDay;
     if (a >= b || bal <= 0n || firstMoney === undefined) return; // nothing outstanding (an overpayment earns nothing)
     let periodMicro = 0n, days = 0;
     const parts = [];
@@ -86,17 +90,21 @@ export function calcInterest({events = [], rate, basis = 'act365', asOf, include
   for (const c of changes) {
     if (cursor !== undefined && c.at > cursor) { flush(cursor, Math.min(c.at, end)); cursor = Math.max(cursor, Math.min(c.at, end)); }
     if (c.dBal !== undefined) {
-      bal += c.dBal;
-      // An overpayment is set off against later money: the balance is not reset to 0.
-      if (bal < 0n && c.dBal < 0n) issues.push(`Grąžinta daugiau, nei paskolinta (${iso(c.repayDay)}).`);
+      bal += c.dBal; // an overpayment is set off against later money: the balance is not reset to 0
     }
     if (c.rate !== undefined) r = c.rate;
   }
   if (cursor !== undefined && cursor < end) flush(cursor, end);
   const total = divRound(micro, 10000n);
+  // Overpayments, by the days the money really moved (not by the days interest starts or stops).
+  let owed = 0n;
+  for (const e of events.filter((x) => x.kind === 'disbursement' || x.kind === 'repayment').sort((x, y) => toDay(x.date) - toDay(y.date) || (x.kind === 'disbursement' ? -1 : 1) - (y.kind === 'disbursement' ? -1 : 1))) {
+    owed += e.kind === 'disbursement' ? toUnits(e.amount, 2) : -toUnits(e.amount, 2);
+    if (owed < 0n && e.kind === 'repayment') issues.push(`Grąžinta daugiau, nei paskolinta (${e.date}).`);
+  }
   let principal = 0n;
   for (const e of events) if (toDay(e.date) <= toDay(asOf)) principal += e.kind === 'disbursement' ? toUnits(e.amount, 2) : e.kind === 'repayment' ? -toUnits(e.amount, 2) : 0n;
-  return {asOf, includeLastDay, basis, periods, interest: fromUnits(total, 2), paid: fromUnits(paid, 2), due: fromUnits(total - paid, 2),
+  return {asOf, includeLastDay, includeFirstDay, interestFrom: interestFrom || null, basis, periods, interest: fromUnits(total, 2), paid: fromUnits(paid, 2), due: fromUnits(total - paid, 2),
     balance: fromUnits(principal, 2), days: periods.reduce((s, p) => s + p.days, 0), issues};
 }
 

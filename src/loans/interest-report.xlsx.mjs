@@ -18,7 +18,7 @@ const TEXT = {
 /** Rows of the report for a loan between `from` and `to` (both inclusive). */
 export function interestReportRows(loan, {from, to}) {
   const events = loan.events.map((e) => ({date: String(e.event_date).slice(0, 10), kind: e.kind, amount: e.amount, rate: e.rate, note: e.note || ''}));
-  const calc = calcInterest({events, rate: loan.annual_rate, basis: loan.basis, asOf: to, includeLastDay: loan.include_last_day, includeEndDay: true});
+  const calc = calcInterest({events, rate: loan.annual_rate, basis: loan.basis, asOf: to, includeLastDay: loan.include_last_day, includeEndDay: true, includeFirstDay: loan.include_first_day !== false, interestFrom: loan.interest_from || null});
   // Interest pieces (already split at 1 January for actual/actual; split here for the other bases too), cut to [from, to].
   const pieces = [];
   for (const p of calc.periods) {
@@ -78,7 +78,7 @@ export function interestReportWorkbook(ExcelJS, loan, company, {from, to}) {
   const name = loan.cp_name || loan.counterparty_name || '';
   ws.getCell('A1').value = company.name || ''; ws.getCell('A1').font = {bold: true, size: 12};
   ws.getCell('A3').value = `PALŪKANŲ PRISKAIČIAVIMO ATASKAITA UŽ ${y1 === y2 ? y1 : `${y1} - ${y2}`} METUS`; ws.getCell('A3').font = {bold: true, size: 13};
-  ws.getCell('A4').value = `Laikotarpis ${from} – ${to}. Dienų skaičiavimas: ${BASES[loan.basis]}${loan.include_last_day ? ', grąžinimo diena įskaičiuojama' : ', grąžinimo diena neįskaičiuojama'}.`;
+  ws.getCell('A4').value = `Laikotarpis ${from} – ${to}. Dienų skaičiavimas: ${BASES[loan.basis]}${loan.include_first_day === false ? ', išmokėjimo diena neįskaičiuojama' : ''}${loan.include_last_day ? ', grąžinimo diena įskaičiuojama' : ', grąžinimo diena neįskaičiuojama'}${loan.interest_from ? `, palūkanos skaičiuojamos nuo ${String(loan.interest_from).slice(0, 10)}` : ''}.`;
   ws.getCell('A4').font = {italic: true, size: 9, color: {argb: 'FF555555'}};
   ws.getCell('F6').value = 'Metinės palūkanos'; ws.getCell('F6').font = {bold: true};
   ws.getCell('H6').value = Number(loan.annual_rate) / 100; ws.getCell('H6').numFmt = '0.00%'; ws.getCell('H6').font = {bold: true};

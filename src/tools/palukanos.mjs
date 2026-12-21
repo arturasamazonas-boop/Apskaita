@@ -22,6 +22,7 @@ export const FILES = {
   '/palukanos/date-field.mjs': ['public/js/date-field.mjs', JS],
   '/palukanos/lib/loans/interest.mjs': ['src/loans/interest.mjs', JS],
   '/palukanos/lib/loans/contract-parser.mjs': ['src/loans/contract-parser.mjs', JS],
+  '/palukanos/lib/loans/statement.mjs': ['src/loans/statement.mjs', JS],
   '/palukanos/lib/loans/interest-report.xlsx.mjs': ['src/loans/interest-report.xlsx.mjs', JS],
   '/palukanos/lib/lib/money.mjs': ['src/lib/money.mjs', JS],
   '/palukanos/lib/lib/errors.mjs': ['src/lib/errors.mjs', JS],

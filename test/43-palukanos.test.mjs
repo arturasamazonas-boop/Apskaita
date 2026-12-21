@@ -101,3 +101,78 @@ test('the files of the calculator are in the container image', async () => {
   const pkg = JSON.parse(await fs.readFile(new URL('../package.json', import.meta.url), 'utf8'));
   for (const dep of ['exceljs', 'jszip', 'pdfjs-dist']) assert.ok(pkg.dependencies[dep], dep);
 });
+
+test('which days count: the payout day, the repayment day and a later start, as the agreement says', async () => {
+  const {calcInterest} = await import('../src/loans/interest.mjs');
+  // 36 500 at 10 % (actual/365) is exactly 10.00 a day.
+  const events = [{date: '2025-01-10', kind: 'disbursement', amount: '36500.00'}, {date: '2025-01-20', kind: 'repayment', amount: '36500.00'}];
+  const run = (o) => { const c = calcInterest({events, rate: '10', basis: 'act365', asOf: '2025-01-31', includeEndDay: true, ...o}); return [c.days, c.interest, c.periods[0]?.from, c.periods[0]?.to]; };
+  assert.deepEqual(run({}), [10, '100.00', '2025-01-10', '2025-01-19']);
+  assert.deepEqual(run({includeFirstDay: false}), [9, '90.00', '2025-01-11', '2025-01-19']);
+  assert.deepEqual(run({includeLastDay: true}), [11, '110.00', '2025-01-10', '2025-01-20']);
+  assert.deepEqual(run({includeFirstDay: false, includeLastDay: true}), [10, '100.00', '2025-01-11', '2025-01-20']);
+  assert.deepEqual(run({interestFrom: '2025-01-15'}), [5, '50.00', '2025-01-15', '2025-01-19']);
+  // Paid out and repaid on one day, neither day counted: nothing, and no false "repaid more than lent".
+  const same = calcInterest({events: [{date: '2025-01-10', kind: 'disbursement', amount: '100.00'}, {date: '2025-01-10', kind: 'repayment', amount: '100.00'}], rate: '10', asOf: '2025-01-31', includeFirstDay: false, includeEndDay: true});
+  assert.equal(same.interest, '0.00'); assert.deepEqual(same.issues, []);
+  assert.match(calcInterest({events: [{date: '2025-01-10', kind: 'disbursement', amount: '100.00'}, {date: '2025-01-12', kind: 'repayment', amount: '150.00'}], rate: '10', asOf: '2025-01-31'}).issues[0], /Grąžinta daugiau.*2025-01-12/);
+});
+
+test('the reader finds the day rules and the interest payment terms, each tied to its own day', () => {
+  const base = 'PASKOLOS SUTARTIS Nr. PS-7. Sudaryta 2025-01-10. UAB „Alfa“, kodas 111111111, toliau – Paskolos davėjas, ir UAB „Beta“, kodas 222222222, toliau – Paskolos gavėjas. Paskolos davėjas suteikia Paskolos gavėjui 50 000,00 EUR paskolą. Už naudojimąsi paskola mokamos 8 % metinės palūkanos. ';
+  const read = (tail) => { const f = parseLoanContract(base + tail, {}).fields; return [f.includeFirstDay, f.includeLastDay, f.interestFrom, f.interestPayment?.frequency, f.interestPayment?.day ?? undefined]; };
+  assert.deepEqual(read('Palūkanos skaičiuojamos nuo kitos dienos po paskolos išmokėjimo iki paskolos grąžinimo dienos (įskaitytinai). Palūkanos mokamos kas mėnesį, iki kito mėnesio 10 d. Už pavėluotą mokėjimą mokami 0,05 % delspinigiai.'), [false, true, undefined, 'monthly', 10]);
+  assert.deepEqual(read('Palūkanos skaičiuojamos nuo paskolos išmokėjimo dienos (imtinai) iki grąžinimo dienos (neįskaitytinai). Palūkanos sumokamos kartu su paskolos grąžinimu.'), [true, false, undefined, 'maturity', undefined]);
+  assert.deepEqual(read('Paskolos išmokėjimo diena į palūkanų skaičiavimą neįskaičiuojama, o paskolos grąžinimo diena įskaičiuojama.'), [false, true, undefined, undefined, undefined]);
+  assert.deepEqual(read('Palūkanos pradedamos skaičiuoti nuo 2025-03-01. Paskolos gavėjas palūkanas moka kas ketvirtį iki 15 dienos.'), [undefined, undefined, '2025-03-01', 'quarterly', 15]);
+  assert.deepEqual(read('Interest shall accrue from the day following the disbursement to but excluding the date of repayment. Interest is payable quarterly.'), [false, false, undefined, 'quarterly', undefined]);
+  // Nothing said – nothing claimed; the rate and the amount are still the loan's, not the penalty's.
+  assert.deepEqual(read('Paskola grąžinama iki 2026-01-10. Už pavėluotą mokėjimą mokami 0,05 % delspinigiai, kurie mokami kas mėnesį.'), [undefined, undefined, undefined, undefined, undefined]);
+  const r = parseLoanContract(base + 'Palūkanos skaičiuojamos nuo kitos dienos po paskolos išmokėjimo.', {});
+  assert.equal(r.fields.rate, '8'); assert.equal(r.fields.principal, '50000.00');
+  assert.match(r.evidence.includeFirstDay, /nuo kitos dienos po paskolos išmokėjimo/);
+});
+
+test('a bank statement: the loan\'s movements are picked out and named, from either side of the loan', async () => {
+  const {readStatementText, fromTable, pickLoanMoves, parseDay} = await import('../src/loans/statement.mjs');
+  const ntry = (amt, dir, date, role, name, text) => `<Ntry><Amt Ccy="EUR">${amt}</Amt><CdtDbtInd>${dir}</CdtDbtInd><Sts>BOOK</Sts><BookgDt><Dt>${date}</Dt></BookgDt><NtryDtls><TxDtls><RltdPties><${role}><Nm>${name}</Nm></${role}></RltdPties><RmtInf><Ustrd>${text}</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry>`;
+  const xml = '<?xml version="1.0"?><Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02"><BkToCstmrStmt><Stmt><Acct><Ccy>EUR</Ccy></Acct>'
+    + ntry('50000.00', 'CRDT', '2025-01-14', 'Dbtr', 'ALFA, UAB', 'Paskola pagal sutarti PS-7') + ntry('333.33', 'DBIT', '2025-02-10', 'Cdtr', 'UAB &quot;Alfa&quot;', 'Palūkanos už sausį') + ntry('121.00', 'DBIT', '2025-02-12', 'Cdtr', 'UAB Alfa', 'Sąskaita faktūra ALF 123')
+    + ntry('20500.00', 'DBIT', '2025-06-30', 'Cdtr', 'UAB Alfa', 'Paskolos ir palūkanų grąžinimas') + ntry('89.90', 'DBIT', '2025-03-01', 'Cdtr', 'Telia Lietuva, AB', 'Už ryšio paslaugas')
+    + '<Ntry><Amt Ccy="EUR">5.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts>PDNG</Sts><BookgDt><Dt>2025-07-01</Dt></BookgDt></Ntry></Stmt></BkToCstmrStmt></Document>';
+  const st = readStatementText(xml);
+  assert.equal(st.format, 'camt.053 (XML)'); assert.equal(st.rows.length, 5, 'a pending entry is not money that moved');
+  const terms = {lender: 'UAB „Alfa“', borrower: 'UAB „Beta“', principal: '50000.00', contractNo: 'PS-7'};
+  const p = pickLoanMoves(st.rows, terms);
+  assert.equal(p.side, 'borrower'); assert.equal(p.other, 1);
+  assert.deepEqual(p.moves.map((m) => [m.date, m.amount, m.kind, m.selected]), [['2025-01-14', '50000.00', 'disbursement', true], ['2025-02-10', '333.33', 'interest_payment', true], ['2025-02-12', '121.00', 'repayment', false], ['2025-06-30', '20500.00', 'repayment', true]]);
+  assert.match(p.moves[2].why, /nepaminėta/); assert.match(p.moves[3].why, /išskaidykite/);
+  // The person says it is the lender's statement: the same rows read the other way round.
+  assert.equal(pickLoanMoves(st.rows, {...terms, side: 'lender'}).side, 'lender');
+  // No names given: the words of the payments and the loan's own amount are enough.
+  const bare = pickLoanMoves(st.rows, {principal: '50000.00'});
+  assert.equal(bare.side, 'borrower'); assert.deepEqual(bare.moves.map((m) => m.kind), ['disbursement', 'interest_payment', 'repayment']);
+  // The lender's CSV, with a D/K column and Lithuanian amounts.
+  const csv = '\ufeff"Sąskaitos Nr.";"Data";"Gavėjas/Mokėtojas";"Paaiškinimai";"Suma";"Valiuta";"D/K"\n"LT11";"2025.01.14";"UAB Beta";"Paskolos suteikimas pagal sutartį PS-7";"50000,00";"EUR";"D"\n"LT11";"10.02.2025";"UAB Beta";"Palūkanos už sausį";"333,33";"EUR";"K"\n"LT11";"2025-03-01";"Kitas";"Nuoma";"100,00";"EUR";"D"\n';
+  const c = readStatementText(csv), pc = pickLoanMoves(c.rows, terms);
+  assert.equal(c.format, 'CSV'); assert.equal(pc.side, 'lender');
+  assert.deepEqual(pc.moves.map((m) => [m.date, m.amount, m.kind]), [['2025-01-14', '50000.00', 'disbursement'], ['2025-02-10', '333.33', 'interest_payment']]);
+  // A table with separate debit and credit columns (an XLSX export).
+  const t = fromTable([['Išrašas'], ['Data', 'Mokėtojas', 'Paskirtis', 'Debetas', 'Kreditas'], ['2025-01-14', 'UAB Alfa', 'Paskola', '', '50 000,00'], ['2025-02-10', 'UAB Alfa', 'Paskolos grąžinimas', '1 000,00', '']], 'XLSX');
+  assert.deepEqual(t.rows.map((r) => [r.date, r.amount, r.incoming]), [['2025-01-14', '50000.00', true], ['2025-02-10', '1000.00', false]]);
+  // The text of a PDF statement: signed amounts before a balance column.
+  const pdf = readStatementText('Sąskaitos išrašas\n2025-01-14 ALFA UAB Paskola pagal sutartį PS-7 +50 000,00 50 120,00\n2025-02-10 ALFA UAB Palūkanos už sausį -333,33 49 786,67\n');
+  assert.deepEqual(pdf.rows.map((r) => [r.date, r.amount, r.incoming]), [['2025-01-14', '50000.00', true], ['2025-02-10', '333.33', false]]);
+  assert.match(pdf.issues[0], /PDF/);
+  assert.equal(readStatementText('Laba diena, čia ne išrašas.').rows.length, 0);
+  assert.equal(parseDay('31.12.2025'), '2025-12-31'); assert.equal(parseDay('2025-02-30'), null);
+});
+
+test('the Excel report follows the day rules', async () => {
+  const {interestReportRows} = await import('../src/loans/interest-report.xlsx.mjs');
+  const loan = {events: [{event_date: '2025-01-10', kind: 'disbursement', amount: '36500.00'}], annual_rate: '10', basis: 'act365', include_last_day: false, direction: 'received'};
+  const days = (l) => interestReportRows(l, {from: '2025-01-10', to: '2025-01-31'}).rows.filter((r) => r.piece).map((r) => [r.piece.from, r.piece.days]);
+  assert.deepEqual(days(loan), [['2025-01-10', 22]]);
+  assert.deepEqual(days({...loan, include_first_day: false}), [['2025-01-11', 21]]);
+  assert.deepEqual(days({...loan, interest_from: '2025-01-21'}), [['2025-01-21', 11]]);
+});
