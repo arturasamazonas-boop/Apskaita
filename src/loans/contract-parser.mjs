@@ -85,6 +85,54 @@ function rateCandidates(text) {
   return out;
 }
 
+const L = 'a-ząčęėįšųūž';
+const PAYOUT = '(?:išmokėjimo|gavimo|pervedimo|suteikimo|įskaitymo|išdavimo)';
+const REPAY = '(?:grąžinimo|sugrąžinimo|padengimo)';
+const NOT_COUNTED = '(?:neįskaitytinai|neįskaitant|neimtinai|neįskaičiuojam|neįskaitom|neįtraukiam|neskaičiuojam)';
+// Between the day and its qualifier: a few words of the same clause, never the other end of the period ("… iki grąžinimo dienos").
+const GAP = '(?:(?!\\biki\\b|\\bnuo\\b|grąžin|išmok)[^.;]){0,40}?';
+const COUNTED = `(?:^|[^${L}])(?:imtinai|įskaitytinai|įskaitant|įskaičiuojam|įskaitom|įtraukiam)`;
+const DAY_RULES = {
+  firstOut: [new RegExp(`nuo\\s+(?:kitos|sekančios|po\\s+to\\s+einančios)\\s+(?:kalendorinės\\s+|darbo\\s+)?dienos[^.;]{0,20}(?:po|nuo)[^.;]{0,60}(?:išmok|gavim|gavo|perved|suteik|įskait|išdav)`), new RegExp(`${PAYOUT}\\s+dien[aąos]+${GAP}${NOT_COUNTED}`),
+    /from\s+(?:\(but\s+excluding\)\s+)?the\s+day\s+(?:following|after)/, /excluding\s+the\s+(?:date|day)\s+of\s+(?:the\s+)?(?:disbursement|drawdown|receipt|advance)/],
+  firstIn: [new RegExp(`${PAYOUT}\\s+dien[aąos]+${GAP}${COUNTED.replace('(?:^|', '(?:')}`), /(?:from\s+and\s+)?including\s+the\s+(?:date|day)\s+of\s+(?:the\s+)?(?:disbursement|drawdown|receipt|advance)/],
+  lastOut: [new RegExp(`${REPAY}\\s+dien[aąos]+${GAP}${NOT_COUNTED}`), /už\s+(?:paskolos\s+)?grąžinimo\s+dieną\s+palūkanos\s+ne(?:skaičiuojam|mokam)/, /iki\s+dienos,?\s+einančios\s+prieš[^.;]{0,40}grąžin/,
+    /(?:but\s+)?excluding\s+the\s+(?:date|day)\s+of\s+(?:the\s+)?(?:repayment|payment|return)/, /to\s+but\s+excluding/],
+  lastIn: [new RegExp(`${REPAY}\\s+dien[aąos]+${GAP}${COUNTED.replace('(?:^|', '(?:')}`), /including\s+the\s+(?:date|day)\s+of\s+(?:the\s+)?(?:repayment|payment|return)/, /to\s+and\s+including/],
+};
+const FREQ = [
+  ['monthly', /kas\s*mėn|kiekvien[ąo]\s+(?:kalendorin[įi]\s+)?mėn|mėnesin|monthly|each\s+month|every\s+month/],
+  ['quarterly', /kas\s+ketvirt|kiekvien[ąo]\s+(?:kalendorin[įi]\s+)?ketvirt|ketvirtin|quarterly|each\s+quarter/],
+  ['yearly', /kart[ąa]\s+per\s+metus|kasmet|kiekvienais\s+metais|kas\s+metus|annually|yearly|each\s+year/],
+  ['maturity', /kartu\s+su\s+(?:visa\s+)?paskol|grąžin(?:ant|damas|dama)\s+paskol|paskolos\s+(?:sumos\s+)?grąžinimo\s+(?:dien|metu|termin)|termino\s+pabaigoje|vienu\s+mokėjimu|together\s+with\s+the\s+(?:loan|principal)|at\s+maturity|on\s+the\s+(?:repayment|maturity)\s+date/],
+];
+export const PAYMENT_TEXT = {monthly: 'kas mėnesį', quarterly: 'kas ketvirtį', yearly: 'kartą per metus', maturity: 'kartu su paskolos grąžinimu'};
+
+/** How the agreement counts days and when interest is paid: {includeFirstDay, includeLastDay, interestPayment} with the text each was read from. */
+function dayRules(t, lower) {
+  const fields = {}, evidence = {};
+  const hit = (list) => { for (const re of list) { const m = re.exec(lower); if (m) return m.index; } return -1; };
+  const flag = (key, outList, inList) => {
+    const out = hit(outList), inn = out < 0 ? hit(inList) : -1;
+    if (out >= 0) { fields[key] = false; evidence[key] = snippet(t, out, 120); }
+    else if (inn >= 0) { fields[key] = true; evidence[key] = snippet(t, inn, 120); }
+  };
+  flag('includeFirstDay', DAY_RULES.firstOut, DAY_RULES.firstIn);
+  flag('includeLastDay', DAY_RULES.lastOut, DAY_RULES.lastIn);
+  // "Palūkanos mokamos kas mėnesį, iki kito mėnesio 10 d." – the sentence about paying interest, not about penalties.
+  for (const m of lower.matchAll(new RegExp(`(?:palūkan[${L}]*[^.;]{0,60}(?:mokam|sumokam|sumoka|moka\\s|mokėti|mokėtin)|interest[^.;]{0,60}(?:is|shall\\s+be|are)\\s+(?:paid|payable))`, 'g'))) {
+    const win = lower.slice(m.index, m.index + 260);
+    if (/delspinig|netesyb|bauda|penalt|default/.test(lower.slice(Math.max(0, m.index - 60), m.index + 80))) continue;
+    const f = FREQ.find(([, re]) => re.test(win));
+    if (!f) continue;
+    const day = f[0] === 'maturity' ? null : (win.match(/iki\s+(?:kiekvieno\s+|kito\s+|einamojo\s+|sekančio\s+|ateinančio\s+)?(?:kalendorinio\s+)?(?:mėnesio\s+|ketvirčio\s+|metų\s+)?(?:pirmo\s+mėnesio\s+)?(\d{1,2})\s*(?:\([^)]{0,30}\)\s*)?(?:d\.|dienos)|(?:by|on)\s+the\s+(\d{1,2})(?:st|nd|rd|th)/) || []).slice(1).find(Boolean);
+    fields.interestPayment = {frequency: f[0], day: day && +day >= 1 && +day <= 31 ? +day : null};
+    evidence.interestPayment = snippet(t, m.index, 170);
+    break;
+  }
+  return {fields, evidence};
+}
+
 const ORG = /(UAB|AB|MB|IĮ|VšĮ|ŽŪB|KB)\s*[„"“]?([^"”“\n,;]{2,80})[”"“]?/;
 
 /**
@@ -125,6 +173,14 @@ export function parseLoanContract(text, company = {}) {
   if (due.length) { const d = due.sort((a, b) => (a.date < b.date ? 1 : -1))[0]; fields.maturityDate = d.date; evidence.maturityDate = snippet(t, d.index); }
   const paid = dated.find((d) => d !== signed && /išmok|pervest|disburs|perves/.test(d.ctx.slice(-80)));
   if (paid) { fields.plannedDisbursement = paid.date; evidence.plannedDisbursement = snippet(t, paid.index); }
+
+  // Which days count, the day interest starts on, and when interest is paid.
+  const rules = dayRules(t, lower);
+  Object.assign(fields, rules.fields); Object.assign(evidence, rules.evidence);
+  const starts = dated.find((d) => /(?:palūkan[^.;]{0,100}skaičiuo[^.;]{0,60}\bnuo|interest[^.;]{0,80}(?:accrue|calculated|charged)[^.;]{0,40}\b(?:from|as\s+of))\s*$/.test(lower.slice(Math.max(0, d.index - 180), d.index)));
+  if (starts) { fields.interestFrom = starts.date; evidence.interestFrom = snippet(t, starts.index, 60); }
+  if (fields.includeFirstDay === false) warnings.push('Sutartyje pinigų išmokėjimo diena į palūkanas neįskaičiuojama (palūkanos skaičiuojamos nuo kitos dienos). Paskolos kortelė išmokėjimo dieną įskaičiuoja – pinigų gavimo įvykį įrašykite viena diena vėlesne data.');
+  if (/palūkan[^.;]{0,100}skaičiuo[^.;]{0,60}nuo\s+(?:šios\s+)?sutarties\s+(?:pasirašymo|sudarymo|įsigaliojimo)/.test(lower)) warnings.push('Sutartyje palūkanos skaičiuojamos nuo sutarties pasirašymo dienos – kol pinigai negauti, nėra nuo ko skaičiuoti, todėl skaičiuojama nuo pinigų gavimo.');
 
   const no = t.match(/(?:sutart\w*|agreement)[^\n]{0,30}?\b(?:Nr|No)\.?\s*([A-Z0-9][A-Z0-9\-\/._]{0,30})/i) || t.slice(0, 600).match(/\b(?:Nr|No)\.\s*([A-Z0-9][A-Z0-9\-\/._]{0,30})/i);
   if (no) { fields.contractNo = no[1].replace(/[.,]$/, ''); evidence.contractNo = snippet(t, no.index); }

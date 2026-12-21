@@ -88,3 +88,41 @@ export async function readAgreement(file) {
   if (letters < 60) throw new Error(kind === 'PDF' ? 'Šiame PDF teksto nerasta – panašu, kad tai skenuota sutartis (paveikslėlis). Skenuoti dokumentai kol kas neskaitomi: suveskite sąlygas ranka.' : 'Dokumente teksto nerasta. Suveskite sąlygas ranka.');
   return {...out, kind};
 }
+
+/**
+ * A bank statement the visitor chose: {text} for XML, CSV, MT940 and PDF, or {table} (rows of cells) for XLSX.
+ * Read in this page only, like the agreement.
+ */
+export async function readStatementFile(file) {
+  if (!file) throw new Error('Failas nepasirinktas.');
+  if (file.size > MAX_BYTES) throw new Error('Failas per didelis (iki 40 MB).');
+  if (!file.size) throw new Error('Failas tuščias.');
+  const buffer = await file.arrayBuffer();
+  const head = new Uint8Array(buffer.slice(0, 8));
+  const starts = (...b) => b.every((v, i) => head[i] === v);
+  if (starts(0x25, 0x50, 0x44, 0x46)) return {kind: 'PDF', text: (await pdfText(buffer)).text};
+  if (starts(0x50, 0x4b, 0x03, 0x04)) {
+    if (!globalThis.ExcelJS) throw new Error('Excel skaitytuvas dar neįsikėlė – pabandykite po akimirkos.');
+    const wb = new globalThis.ExcelJS.Workbook();
+    try { await wb.xlsx.load(buffer); } catch { throw new Error('Šio failo perskaityti nepavyko. Tinka banko išrašas XML, CSV, XLSX arba PDF.'); }
+    const table = [];
+    wb.worksheets[0]?.eachRow({includeEmpty: false}, (row) => {
+      const cells = [];
+      for (let c = 1; c <= row.cellCount; c++) {
+        const v = row.getCell(c).value;
+        if (v instanceof Date) cells.push(v.toISOString().slice(0, 10));
+        else if (v && typeof v === 'object' && 'result' in v) cells.push(v.result instanceof Date ? v.result.toISOString().slice(0, 10) : String(v.result ?? ''));
+        else if (v && typeof v === 'object' && 'richText' in v) cells.push(v.richText.map((t) => t.text).join(''));
+        else cells.push(v === null || v === undefined ? '' : String(v));
+      }
+      table.push(cells);
+    });
+    return {kind: 'XLSX', table};
+  }
+  if (starts(0xd0, 0xcf, 0x11, 0xe0)) throw new Error('Senas Excel formatas (.xls) neskaitomas. Išsaugokite išrašą kaip .xlsx arba CSV.');
+  if (starts(0xff, 0xd8) || starts(0x89, 0x50, 0x4e, 0x47)) throw new Error('Nuotraukos neskaitomos. Įkelkite banko išrašą XML, CSV, XLSX arba PDF su tekstu.');
+  // Text: UTF-8, or the Baltic code page older bank exports use.
+  let text = new TextDecoder('utf-8').decode(buffer);
+  if (text.includes('\ufffd')) { try { text = new TextDecoder('windows-1257').decode(buffer); } catch { /* keep UTF-8 */ } }
+  return {kind: /^\s*(?:\ufeff)?</.test(text) ? 'XML' : 'tekstas', text};
+}

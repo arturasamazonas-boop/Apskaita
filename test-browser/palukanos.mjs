@@ -269,6 +269,79 @@ try {
     await page.screenshot({path: path.join(shots, '54-palukanos-valiuta.png'), fullPage: true});
   });
 
+  await step('the agreement says which days count and when interest is paid: the first and the last day follow it', async () => {
+    const text = 'PASKOLOS SUTARTIS Nr. D-1\n2026-01-10\nUAB „Alfa“, kodas 301111111, toliau – Paskolos davėjas, ir UAB „Beta“, kodas 302222222, toliau – Paskolos gavėjas.\nPaskolos davėjas suteikia Paskolos gavėjui 36 500,00 EUR paskolą. Mokamos 10 % metinės palūkanos, laikant, kad metai turi 365 dienas.\n'
+      + 'Palūkanos skaičiuojamos nuo kitos dienos po paskolos išmokėjimo iki paskolos grąžinimo dienos (neįskaitytinai). Palūkanos mokamos kas mėnesį, iki kito mėnesio 10 d.';
+    await page.getByRole('button', {name: 'Išvalyti viską'}).click();
+    await page.locator('#file').setInputFiles({name: 'dienos.txt', mimeType: 'text/plain', buffer: Buffer.from(text, 'utf8')});
+    await page.locator('.doc-head', {hasText: 'dienos.txt'}).waitFor();
+    assert.equal(await page.locator('#f-firstday').isChecked(), false);
+    assert.equal(await page.locator('#f-lastday').isChecked(), false);
+    assert.equal(await page.locator('#f-payfreq').inputValue(), 'monthly');
+    assert.equal(await page.locator('#f-payday').inputValue(), '10');
+    // Folded away, but said in the fold's own line, with the star.
+    const note = page.locator('#rules-note');
+    assert.match(await note.textContent(), /išmokėjimo diena neįskaičiuojama, grąžinimo diena neįskaičiuojama, mokamos kas mėnesį iki 10 d\./);
+    assert.ok(await note.locator('.star').isVisible());
+    assert.match(await page.locator('.quotes').textContent(), /Išmokėjimo dienos įskaičiavimas/);
+    // 36 500 at 10 % is 10.00 a day. Paid out on the 10th, counted from the 11th: 21 days of January, 28 of February.
+    await page.getByLabel('Skaičiuoti iki (imtinai)').fill('2026-02-28');
+    assert.match(norm(await tileOf(page, 'Priskaičiuota palūkanų')), /^490,00 EUR$/);
+    const rows = page.locator('details.schedule tbody tr');
+    assert.equal(await rows.count(), 2);
+    assert.match(norm(await rows.nth(0).textContent()), /2026-01-10\s*2026-01-31\s*210,00\s*2026-02-10/);
+    assert.match(norm(await rows.nth(1).textContent()), /2026-02-01\s*2026-02-28\s*280,00\s*2026-03-10/);
+    // Set by hand, the payout day counts again and the star goes.
+    await page.locator('details.more').evaluate((d) => { d.open = true; });
+    await page.locator('#f-firstday').check();
+    assert.match(norm(await tileOf(page, 'Priskaičiuota palūkanų')), /^500,00 EUR$/);
+    assert.equal(await page.locator('[data-field=firstDay] .star').isVisible(), false);
+    await page.locator('#f-from').fill('2026-02-01');
+    assert.match(norm(await tileOf(page, 'Priskaičiuota palūkanų')), /^280,00 EUR$/);
+    await page.screenshot({path: path.join(shots, '55-palukanos-dienos.png'), fullPage: true});
+  });
+
+  await step('a bank statement dropped in: the loan\'s money is picked out, the rest is left, and the calculation follows the real dates', async () => {
+    const ntry = (amt, dir, date, role, name, text) => `<Ntry><Amt Ccy="EUR">${amt}</Amt><CdtDbtInd>${dir}</CdtDbtInd><Sts>BOOK</Sts><BookgDt><Dt>${date}</Dt></BookgDt><NtryDtls><TxDtls><RltdPties><${role}><Nm>${name}</Nm></${role}></RltdPties><RmtInf><Ustrd>${text}</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry>`;
+    const xml = `<?xml version="1.0" encoding="UTF-8"?><Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02"><BkToCstmrStmt><Stmt><Id>1</Id><Acct><Id><IBAN>LT121000011101001000</IBAN></Id><Ccy>EUR</Ccy></Acct>`
+      + ntry('36500.00', 'CRDT', '2026-01-14', 'Dbtr', 'ALFA, UAB', 'Paskola pagal sutartį D-1') + ntry('170.00', 'DBIT', '2026-02-10', 'Cdtr', 'UAB &quot;Alfa&quot;', 'Palūkanos už sausį') + ntry('121.00', 'DBIT', '2026-02-12', 'Cdtr', 'UAB Alfa', 'Sąskaita faktūra ALF 123')
+      + ntry('16500.00', 'DBIT', '2026-02-20', 'Cdtr', 'UAB Alfa', 'Dalinis paskolos grąžinimas') + ntry('89.90', 'DBIT', '2026-02-03', 'Cdtr', 'Telia Lietuva, AB', 'Už ryšio paslaugas') + '</Stmt></BkToCstmrStmt></Document>';
+    await page.locator('#f-from').fill('');
+    await page.locator('#statement').setInputFiles({name: 'israsas.xml', mimeType: 'text/xml', buffer: Buffer.from(xml, 'utf8')});
+    const box = page.locator('#statement-result');
+    await box.locator('.doc-head', {hasText: 'israsas.xml'}).waitFor();
+    assert.match(await box.textContent(), /Atrinkta 4 iš 5 operacijų\. Išrašas – paskolos gavėjo sąskaitos/);
+    const moves = box.locator('table.moves tbody tr');
+    assert.deepEqual(await moves.evaluateAll((trs) => trs.map((tr) => [tr.querySelector('input').checked, tr.cells[1].textContent, tr.querySelector('select').value])),
+      [[true, '2026-01-14', 'disbursement'], [true, '2026-02-10', 'interest_payment'], [false, '2026-02-12', 'repayment'], [true, '2026-02-20', 'repayment']]);
+    assert.match(await moves.nth(2).textContent(), /Paskirtyje paskola nepaminėta/);
+    assert.ok(!/Telia/.test(await box.textContent()));
+    assert.ok(await box.locator('.table-wrap').evaluate((w) => w.scrollWidth <= w.clientWidth + 1), 'the whole table is in sight, the kind column too');
+    await page.screenshot({path: path.join(shots, '56-palukanos-israsas.png'), fullPage: true});
+    await page.getByRole('button', {name: 'Perkelti pažymėtas į pinigų judėjimą (3)'}).click();
+    assert.equal(await box.isVisible(), false);
+    assert.deepEqual(await page.locator('.event').evaluateAll((els) => els.map((e) => [e.querySelector('select').value, e.querySelector('.date-input').value, e.querySelectorAll('input')[e.querySelectorAll('input').length - 1].value])),
+      [['disbursement', '2026-01-14', '36500,00'], ['interest_payment', '2026-02-10', '170,00'], ['repayment', '2026-02-20', '16500,00']]);
+    // The payout day counts (ticked in the step before), the repayment day does not: 14 Jan – 19 Feb on 36 500, then 9 days on 20 000.
+    const expected = calcInterest({events: [{date: '2026-01-14', kind: 'disbursement', amount: '36500.00'}, {date: '2026-02-20', kind: 'repayment', amount: '16500.00'}, {date: '2026-02-10', kind: 'interest_payment', amount: '170.00'}],
+      rate: '10', basis: 'act365', asOf: '2026-02-28', includeLastDay: false, includeEndDay: true});
+    assert.equal(expected.interest, '419.32');
+    assert.match(norm(await tileOf(page, 'Priskaičiuota palūkanų')), /^419,32 EUR$/);
+    assert.match(norm(await tileOf(page, 'Sumokėta palūkanų')), /^170,00 EUR$/);
+    assert.match(norm(await tileOf(page, 'Negrąžinta paskolos')), /^20 000,00 EUR$/);
+    // A CSV of the lender's account: the same loan seen from the other side.
+    const csv = '"Data";"Gavėjas/Mokėtojas";"Paaiškinimai";"Suma";"Valiuta";"D/K"\n"2026-01-14";"UAB Beta";"Paskolos suteikimas pagal sutartį D-1";"36500,00";"EUR";"D"\n"2026-02-20";"UAB Beta";"Paskolos grąžinimas";"16 500,00";"EUR";"K"\n"2026-02-21";"Kitas, UAB";"Nuoma";"100,00";"EUR";"D"\n';
+    await page.locator('#statement').setInputFiles({name: 'davejo.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8')});
+    await box.locator('.doc-head', {hasText: 'davejo.csv'}).waitFor();
+    assert.match(await box.textContent(), /Atrinkta 2 iš 3 operacijų\. Išrašas – paskolos davėjo sąskaitos/);
+    assert.deepEqual(await moves.evaluateAll((trs) => trs.map((tr) => tr.querySelector('select').value)), ['disbursement', 'repayment']);
+    await page.getByRole('button', {name: 'Pamiršti išrašą'}).click();
+    // Not a statement at all.
+    await page.locator('#statement').setInputFiles({name: 'ne-israsas.txt', mimeType: 'text/plain', buffer: Buffer.from('Laba diena, čia ne išrašas.', 'utf8')});
+    await page.locator('.drop-small .drop-note.error').waitFor();
+    assert.match(await page.locator('.drop-small .drop-note').textContent(), /nerasta banko operacijų/i);
+  });
+
   await step('nothing was requested after the page had loaded, and nothing is kept', async () => {
     assert.equal(hits.length, loaded, `requests after load: ${hits.slice(loaded).join(', ')}`);
     assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length + document.cookie.length), 0);

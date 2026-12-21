@@ -93,3 +93,14 @@ tbody tr:hover { background: #f7faf8; } tfoot td { font-weight: 700; border-bott
 /* Date fields: year-month-day text with the browser's calendar behind the icon (public/js/date-field.mjs). */
 .date-input { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235a6875' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='16' rx='2'/%3E%3Cpath d='M3 10h18M8 3v4M16 3v4'/%3E%3C/svg%3E") !important; background-repeat: no-repeat !important; background-position: right .55rem center !important; background-size: 1.05rem !important; padding-right: 2.1rem !important; font-variant-numeric: tabular-nums; }
 .date-input.date-bad { border-color: #a3261d !important; }
+
+/* The bank statement and the day rules. */
+.drop-small { padding: .8rem 1rem; margin-bottom: .9rem; } .drop-small strong { font-size: .98rem; }
+.rules-note { font-weight: 400; color: var(--muted); } .rules-note .star { margin-right: .25rem; }
+.check.from-doc span:first-of-type { font-weight: 600; } .check { margin: .6rem 0 .2rem; }
+table.moves td { vertical-align: top; } table.moves td .muted, table.moves td .warn { font-size: .88rem; font-weight: 400; } table.moves td .warn { color: var(--warn); }
+table.moves select { min-width: 11rem; } table.moves input[type=checkbox] { width: 1.15rem; height: 1.15rem; }
+details.schedule { margin-top: .9rem; }
+@media print { #statement-result { display: none !important; } }
+table.moves td:nth-child(3) { white-space: normal; min-width: 12rem; overflow-wrap: anywhere; }
+table.moves select { width: auto; max-width: 13.5rem; padding: .3rem .4rem; }
