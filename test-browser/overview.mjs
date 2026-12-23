@@ -77,6 +77,14 @@ try {
     await page.locator('.status-row[data-key="lock"]').waitFor();
   });
 
+  await step('the reminder page opens from the menu and says when nobody is late', async () => {
+    await page.goto(t.base + '/#/priminimas');
+    await page.getByRole('heading', {name: 'Priminimas skolininkui'}).waitFor();
+    await page.getByText('pradelstų pirkėjų sąskaitų nėra').waitFor();
+    assert.equal(await page.getByLabel('Delspinigiai, % už dieną').inputValue(), '0,02');
+    await page.goto(t.base + '/#/apzvalga'); await rows.first().waitFor();
+  });
+
   await step('on a phone the rows stack and nothing runs off the screen', async () => {
     await page.setViewportSize({width: 390, height: 800});
     await rows.first().waitFor();

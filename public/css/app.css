@@ -372,3 +372,4 @@ details.fold > summary { font-size: 1.05rem; color: var(--text); } details.fold:
 .row-picker { list-style: none; margin: .5rem 0 1rem; padding: 0; } .row-picker li { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .3rem 0; border-bottom: 1px solid var(--border); }
 .row-picker label { display: flex; gap: .55rem; align-items: center; } .row-moves { display: flex; gap: .25rem; }
 @media (max-width: 720px) { .status-head { grid-template-columns: 1.1rem 1fr 1rem; row-gap: .15rem; } .status-value { grid-column: 2; } .status-detail { grid-column: 2; } .status-chevron { grid-column: 3; grid-row: 1; } .status-body { padding-left: 1rem; } }
+.link-btn { background: none; border: 0; padding: 0; color: var(--primary); text-decoration: underline; cursor: pointer; font: inherit; } .link-btn[aria-pressed=true] { font-weight: 700; }

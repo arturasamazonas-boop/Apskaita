@@ -20,6 +20,7 @@ import path from 'node:path';
 import {FORMS, buildStatement} from '../reports/statements.mjs';
 import {renderStatementPdf} from '../reports/statement-pdf.mjs';
 import {debtAct, renderDebtActPdf} from '../reports/debt-act.mjs';
+import {debtReminder, renderReminderPdf, debtors} from '../reports/reminder.mjs';
 import {readJson} from '../http.mjs';
 import {GPM313, gpm313Values, applyGpm313Edits} from '../reports/eds-gpm313.mjs';
 import {samData, samPages, samFFData, checkSamPeriod} from '../reports/sam.mjs';
@@ -245,6 +246,19 @@ export function register(r, {pool, storage}) {
     const pdf = await renderDebtActPdf(act, company, {compiled: /^\d{4}-\d{2}-\d{2}$/.test(query.compiled || '') ? query.compiled : todayVilnius(), number: String(query.number || '').slice(0, 20)});
     await audit(pool, {userId: user.id, action: 'report.export', entityType: 'report', entityId: 'debt-act', details: {counterparty: act.counterparty.id, asOf}});
     res.writeHead(200, {...SECURITY_HEADERS, 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="skolu_suderinimas_${act.counterparty.id}_${asOf}.pdf"`, 'Cache-Control': 'no-store'});
+    res.end(pdf);
+  });
+  r.get('/api/debt-reminder', async ({user, query, res}) => {
+    requireCap(user, 'read');
+    const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
+    if (!query.counterparty) return debtors(pool, {asOf: isDay(query.asOf) ? query.asOf : todayVilnius()});
+    const rem = await debtReminder(pool, {counterparty: query.counterparty, asOf: isDay(query.asOf) ? query.asOf : todayVilnius(), rate: query.rate || '0', payBy: isDay(query.payBy) ? query.payBy : null});
+    if (!rem) throw new AppError(404, 'not_found', 'Kontrahentas nerastas.');
+    if (query.format !== 'pdf') return rem;
+    if (!rem.lines.length) throw new AppError(422, 'nothing_overdue', 'Šis pirkėjas pradelstų sąskaitų neturi.');
+    const pdf = await renderReminderPdf(rem);
+    await audit(pool, {userId: user.id, action: 'report.export', entityType: 'report', entityId: 'debt-reminder', details: {counterparty: rem.counterparty.id, asOf: rem.asOf, rate: rem.rate, total: rem.total}});
+    res.writeHead(200, {...SECURITY_HEADERS, 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${rem.asOf}_priminimas_${rem.counterparty.id}.pdf"`, 'Cache-Control': 'no-store'});
     res.end(pdf);
   });
   r.put('/api/statements/:key/prior', async ({req, user, params}) => {

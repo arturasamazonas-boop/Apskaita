@@ -143,7 +143,7 @@ export async function overview(db, {today}) {
     const maxDays = lateInv.reduce((m, r) => Math.max(m, days(r)), 0), sum = money.sum(lateInv.map((r) => r.outstanding));
     add(key, !lateInv.length ? 'ok' : maxDays > L.debtRedDays ? 'error' : 'warn', lateInv.length ? `${lt(sum)} EUR` : '0',
       lateInv.length ? `${lateInv.length} sąsk., ilgiausiai vėluoja ${maxDays} d.` : none, link,
-      lateInv.sort((a, b) => days(b) - days(a)).slice(0, 6).map((r) => ({text: `${r.counterparty_name || ''} ${r.series || ''}${r.number || ''} – ${lt(r.outstanding)} EUR, vėluoja ${days(r)} d.`.trim(), level: days(r) > L.debtRedDays ? 'error' : 'warn', link})));
+      lateInv.sort((a, b) => days(b) - days(a)).slice(0, 6).map((r) => ({text: `${r.counterparty_name || ''} ${r.series || ''}${r.number || ''} – ${lt(r.outstanding)} EUR, vėluoja ${days(r)} d.`.trim(), level: days(r) > L.debtRedDays ? 'error' : 'warn', link: key === 'receivables' ? `#/priminimas?counterparty=${r.counterparty_id}` : link})));
   }
 
   // 7. Depreciation, when the company has assets in use.
