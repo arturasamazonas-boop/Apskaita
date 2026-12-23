@@ -7,6 +7,7 @@ import * as R from '../reports/reports.mjs';
 import {managementPL, directorSummary} from '../reports/director.mjs';
 import {monthClose} from '../reports/monthclose.mjs';
 import {taxCalendar, TAX_FORMS} from '../tax/calendar.mjs';
+import {overview, cleanSettings} from '../reports/overview.mjs';
 import {cogsProposal} from '../reports/cogs.mjs';
 import {changeBlockers, deleteBlockers} from '../sales/edit.mjs';
 import {currentSalesLines} from '../sales/service.mjs';
@@ -340,6 +341,14 @@ export function register(r, {pool, storage}) {
   });
   r.get('/api/month-close', async ({user, query}) => { requireCap(user, 'read'); return monthClose(pool, {period: query.period, today: todayVilnius()}); });
   r.get('/api/director', async ({user}) => { requireCap(user, 'read'); return directorSummary(pool, {today: todayVilnius()}); });
+  r.get('/api/overview', async ({user}) => { requireCap(user, 'read'); return overview(pool, {today: todayVilnius()}); });
+  r.put('/api/overview/settings', async ({req, user}) => {
+    requireCap(user, 'settings');
+    const settings = cleanSettings(await readJson(req));
+    await pool.query('UPDATE company_settings SET overview_settings=$1 WHERE id=1', [JSON.stringify(settings)]);
+    await audit(pool, {userId: user.id, action: 'overview.settings', entityType: 'company_settings', entityId: 1, details: settings});
+    return settings;
+  });
   r.get('/api/dashboard', async ({user, query}) => { requireCap(user, 'read'); return R.dashboard(pool, {...query, today: todayVilnius()}); });
   r.get('/api/reports/:name', async ({user, params, query, res}) => {
     requireCap(user, 'read');
